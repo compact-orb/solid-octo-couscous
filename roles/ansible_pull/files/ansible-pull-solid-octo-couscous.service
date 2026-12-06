@@ -1,0 +1,23 @@
+[Unit]
+After=network-online.target
+Description=Pull and apply solid-octo-couscous Ansible playbook
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/bin/ansible-pull --directory=/var/lib/ansible/solid-octo-couscous --only-if-changed --url=https://github.com/compact-orb/solid-octo-couscous.git
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+NoNewPrivileges=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+SuccessExitStatus=0
+SystemCallArchitectures=native
+Type=oneshot

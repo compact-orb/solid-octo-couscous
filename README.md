@@ -1,0 +1,39 @@
+# solid-octo-couscous
+
+Ansible playbook to provision a Gentoo Linux `gcm-control` server directly behind NGINX HTTPS.
+
+## Prerequisites
+
+Configure the `automatic-journey` Gentoo overlay (for example via `potential-memory`) and ensure `/var/db/repos/automatic-journey` is synced before deploying.
+
+## Secrets Setup
+
+Place host-specific secrets in `/etc/ansible/secrets.d/solid-octo-couscous.yml`:
+
+```yaml
+---
+secrets:
+  domain_name: "gcm.example.com"
+  certbot_email: "admin@example.com"
+  bootstrap_secret: "replace-with-64-hex-chars"
+  control_secret: "replace-with-random-control-token"
+```
+
+Lock down permissions:
+
+```bash
+install -d -m 0700 /etc/ansible/secrets.d
+chmod 0600 /etc/ansible/secrets.d/solid-octo-couscous.yml
+```
+
+Optional overrides in `vars/main.yml`: `gcm_dns_domain` (default `gcm.internal`), `gcm_dns_upstreams` (default Quad9 and Cloudflare DoT).
+
+If you place NGINX behind a CDN or external reverse proxy, allowlist proxy CIDRs in NGINX (`allow`/`deny` + `set_real_ip_from`), disable response buffering/compression/caching on `/v1/events`, and forward or inject `X-Control-Secret`.
+
+## Deployment
+
+```bash
+sudo ansible-pull \
+  --directory=/var/lib/ansible/solid-octo-couscous \
+  --url=https://github.com/compact-orb/solid-octo-couscous.git
+```

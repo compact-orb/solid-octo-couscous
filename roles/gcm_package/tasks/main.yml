@@ -1,0 +1,59 @@
+---
+- name: Ensure Portage package.accept_keywords directory exists
+  ansible.builtin.file:
+    path: /etc/portage/package.accept_keywords
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Configure keyword acceptance for glowing-computing-machine
+  ansible.builtin.copy:
+    content: |
+      net-vpn/glowing-computing-machine ~amd64 ~arm64
+    dest: /etc/portage/package.accept_keywords/solid-octo-couscous
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: Ensure Portage package.use directory exists
+  ansible.builtin.file:
+    path: /etc/portage/package.use
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Configure USE flags for gcm-control and NGINX
+  ansible.builtin.copy:
+    content: |
+      net-misc/curl ssl
+      sys-apps/systemd resolvectl
+      www-servers/nginx nginx_modules_http_realip nginx_modules_http_ssl nginx_modules_http_v2
+    dest: /etc/portage/package.use/solid-octo-couscous
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: Check whether required packages need emerging or USE rebuild
+  ansible.builtin.command:
+    argv:
+      - emerge
+      - --changed-use
+      - --color=n
+      - --noreplace
+      - --pretend
+      - "{{ item }}"
+  loop: "{{ gcm_packages }}"
+  register: _emerge_check
+  changed_when: false
+  check_mode: false
+
+- name: Install required packages via emerge
+  ansible.builtin.command:
+    argv: "{{ ['emerge', '--changed-use', '--noreplace', '--quiet'] + gcm_packages }}"
+  when: >-
+    _emerge_check.results
+    | selectattr('stdout', 'search', '\\[(ebuild|binary)')
+    | list
+    | length > 0

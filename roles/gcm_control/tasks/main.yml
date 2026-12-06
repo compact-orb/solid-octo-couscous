@@ -1,0 +1,66 @@
+---
+- name: Ensure /etc/gcm-control directory exists
+  ansible.builtin.file:
+    path: /etc/gcm-control
+    state: directory
+    owner: root
+    group: root
+    mode: '0700'
+
+- name: Install bootstrap secret
+  ansible.builtin.copy:
+    content: "{{ secrets.bootstrap_secret }}\n"
+    dest: /etc/gcm-control/bootstrap.secret
+    owner: root
+    group: root
+    mode: '0600'
+  no_log: true
+  when: secrets.bootstrap_secret | default('') != ''
+  notify: Restart gcm-control
+
+- name: Install control secret
+  ansible.builtin.copy:
+    content: "{{ secrets.control_secret }}\n"
+    dest: /etc/gcm-control/control.secret
+    owner: root
+    group: root
+    mode: '0600'
+  no_log: true
+  when: secrets.control_secret | default('') != ''
+  notify: Restart gcm-control
+
+- name: Ensure gcm-control.service drop-in directory exists
+  ansible.builtin.file:
+    path: /etc/systemd/system/gcm-control.service.d
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Template gcm-control.service drop-in override
+  ansible.builtin.template:
+    src: override.conf
+    dest: /etc/systemd/system/gcm-control.service.d/override.conf
+    owner: root
+    group: root
+    mode: '0644'
+  notify:
+    - Reload systemd manager
+    - Restart gcm-control
+
+- name: Flush handlers before starting gcm-control
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable gcm-control service
+  ansible.builtin.systemd_service:
+    name: gcm-control.service
+    enabled: true
+
+- name: Start gcm-control service when secrets are configured
+  ansible.builtin.systemd_service:
+    name: gcm-control.service
+    state: started
+  when:
+    - systemd_is_booted
+    - secrets.bootstrap_secret | default('') != ''
+    - secrets.control_secret | default('') != ''

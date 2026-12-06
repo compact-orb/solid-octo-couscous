@@ -1,0 +1,24 @@
+---
+- name: Install ansible-pull service
+  ansible.builtin.copy:
+    src: ansible-pull-solid-octo-couscous.service
+    dest: /etc/systemd/system/ansible-pull-solid-octo-couscous.service
+    owner: root
+    group: root
+    mode: '0644'
+  notify: Reload systemd manager
+
+- name: Install ansible-pull timer
+  ansible.builtin.copy:
+    src: ansible-pull-solid-octo-couscous.timer
+    dest: /etc/systemd/system/ansible-pull-solid-octo-couscous.timer
+    owner: root
+    group: root
+    mode: '0644'
+  notify: Reload systemd manager
+
+- name: Enable and start ansible-pull timer
+  ansible.builtin.systemd_service:
+    name: ansible-pull-solid-octo-couscous.timer
+    enabled: true
+    state: "{{ 'started' if systemd_is_booted else omit }}"
