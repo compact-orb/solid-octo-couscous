@@ -29,6 +29,5 @@
 
   roles:
     - ansible_pull
-    - gcm_package
     - gcm_control
     - nginx

@@ -4,7 +4,7 @@ Ansible playbook to provision a Gentoo Linux `gcm-control` server directly behin
 
 ## Prerequisites
 
-Configure the `automatic-journey` Gentoo overlay (for example via `potential-memory`) and ensure `/var/db/repos/automatic-journey` is synced before deploying.
+Configure the `automatic-journey` Gentoo overlay and `optimize` profile (for example via `potential-memory`), and emerge `app-crypt/certbot`, `net-vpn/glowing-computing-machine`, and `www-servers/nginx`. Portage configuration and package installation are left to Portage rather than this playbook.
 
 ## Secrets Setup
 

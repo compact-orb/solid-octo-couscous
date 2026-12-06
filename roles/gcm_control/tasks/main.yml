@@ -51,16 +51,11 @@
 - name: Flush handlers before starting gcm-control
   ansible.builtin.meta: flush_handlers
 
-- name: Enable gcm-control service
+- name: Enable and start gcm-control service when secrets are configured
   ansible.builtin.systemd_service:
     name: gcm-control.service
     enabled: true
-
-- name: Start gcm-control service when secrets are configured
-  ansible.builtin.systemd_service:
-    name: gcm-control.service
-    state: started
+    state: "{{ 'started' if systemd_is_booted else omit }}"
   when:
-    - systemd_is_booted
     - secrets.bootstrap_secret | default('') != ''
     - secrets.control_secret | default('') != ''

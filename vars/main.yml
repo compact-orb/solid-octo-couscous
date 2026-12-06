@@ -10,8 +10,3 @@ gcm_dns_upstreams:
   - "1.1.1.1@853#cloudflare-dns.com"
   - "2620:fe::fe@853#dns.quad9.net"
   - "2606:4700:4700::1111@853#cloudflare-dns.com"
-
-gcm_packages:
-  - "app-crypt/certbot"
-  - "net-vpn/glowing-computing-machine"
-  - "www-servers/nginx"
