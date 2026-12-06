@@ -6,7 +6,7 @@ certbot_email: "{{ secrets.certbot_email | default('') }}"
 
 gcm_dns_domain: "gcm.internal"
 gcm_dns_upstreams:
-  - "9.9.9.9@853#dns.quad9.net"
-  - "1.1.1.1@853#cloudflare-dns.com"
-  - "2620:fe::fe@853#dns.quad9.net"
-  - "2606:4700:4700::1111@853#cloudflare-dns.com"
+  - "162.159.36.5@853#uzy7bzhftf.cloudflare-gateway.com"
+  - "162.159.36.20@853#uzy7bzhftf.cloudflare-gateway.com"
+  - "2606:4700:54::a29f:2407@853#uzy7bzhftf.cloudflare-gateway.com"
+  - "2606:4700:5c::a29f:2e07@853#uzy7bzhftf.cloudflare-gateway.com"
