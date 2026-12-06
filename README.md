@@ -8,22 +8,22 @@ Configure the `automatic-journey` Gentoo overlay and `optimize` profile (for exa
 
 ## Secrets Setup
 
-Place host-specific secrets in `/etc/ansible/secrets.d/solid-octo-couscous.yml`:
+Generate each secret with `openssl rand -hex 32` (run twice, once for `bootstrap_secret` and once for `control_secret`), then place host-specific secrets in `/etc/ansible/secrets.d/solid-octo-couscous.yml`:
 
 ```yaml
 ---
 secrets:
   domain_name: "gcm.example.com"
   certbot_email: "admin@example.com"
-  bootstrap_secret: "replace-with-64-hex-chars"
-  control_secret: "replace-with-random-control-token"
+  bootstrap_secret: "<64-hex-chars>"
+  control_secret: "<64-hex-chars>"
 ```
 
 Lock down permissions:
 
 ```bash
-install -d -m 0700 /etc/ansible/secrets.d
-chmod 0600 /etc/ansible/secrets.d/solid-octo-couscous.yml
+sudo install --directory --mode=0700 /etc/ansible/secrets.d
+sudo chmod 0600 /etc/ansible/secrets.d/solid-octo-couscous.yml
 ```
 
 Optional overrides in `vars/main.yml`: `gcm_dns_domain` (default `gcm.internal`), `gcm_dns_upstreams` (default Quad9 and Cloudflare DoT).
