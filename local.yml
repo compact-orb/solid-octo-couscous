@@ -30,4 +30,5 @@
   roles:
     - ansible_pull
     - gcm_control
+    - bunny_cdn
     - nginx

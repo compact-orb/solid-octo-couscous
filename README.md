@@ -28,7 +28,7 @@ sudo chmod 0600 /etc/ansible/secrets.d/solid-octo-couscous.yml
 
 Optional overrides in `vars/main.yml`: `gcm_dns_domain` (default `gcm.internal`), `gcm_dns_upstreams` (default Quad9 and Cloudflare DoT).
 
-If you place NGINX behind a CDN or external reverse proxy, allowlist proxy CIDRs in NGINX (`allow`/`deny` + `set_real_ip_from`), disable response buffering/compression/caching on `/v1/events`, and forward or inject `X-Control-Secret`.
+NGINX restricts `/v1/` to Bunny CDN edge IPs via `roles/bunny_cdn`. In Bunny Pull Zone settings, disable response buffering, compression, and caching on `/v1/events`.
 
 ## Deployment
 

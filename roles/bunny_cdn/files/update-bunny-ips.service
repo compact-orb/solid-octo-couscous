@@ -1,0 +1,7 @@
+[Unit]
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/local/bin/update-bunny-ips.sh
+Type=oneshot
