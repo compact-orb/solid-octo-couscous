@@ -4,3 +4,9 @@
     name: nginx.service
     state: reloaded
   when: systemd_is_booted
+
+- name: Restart nginx
+  ansible.builtin.systemd_service:
+    name: nginx.service
+    state: restarted
+  when: systemd_is_booted

@@ -29,24 +29,29 @@
   when: secrets.control_secret | default('') != ''
   notify: Restart gcm-control
 
-- name: Ensure gcm-control.service drop-in directory exists
-  ansible.builtin.file:
-    path: /etc/systemd/system/gcm-control.service.d
-    state: directory
-    owner: root
-    group: root
-    mode: '0755'
-
-- name: Template gcm-control.service drop-in override
+- name: Template gcm-control configuration
   ansible.builtin.template:
-    src: override.conf
-    dest: /etc/systemd/system/gcm-control.service.d/override.conf
+    src: config.env
+    dest: /etc/gcm-control/config.env
     owner: root
     group: root
-    mode: '0644'
+    mode: '0600'
+  notify: Restart gcm-control
+
+- name: Remove legacy gcm-control.service drop-in override
+  ansible.builtin.file:
+    path: /etc/systemd/system/gcm-control.service.d/override.conf
+    state: absent
   notify:
     - Reload systemd manager
     - Restart gcm-control
+
+- name: Grant nginx access to gcm-control UNIX socket group
+  ansible.builtin.user:
+    name: nginx
+    groups: gcm-control
+    append: true
+  notify: Restart nginx
 
 - name: Flush handlers before starting gcm-control
   ansible.builtin.meta: flush_handlers
