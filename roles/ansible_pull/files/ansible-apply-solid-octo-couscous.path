@@ -1,0 +1,9 @@
+[Unit]
+Description=Watch solid-octo-couscous secrets for immediate Ansible apply
+
+[Path]
+PathChanged=/etc/ansible/secrets.d/solid-octo-couscous.yml
+Unit=ansible-apply-solid-octo-couscous.service
+
+[Install]
+WantedBy=multi-user.target

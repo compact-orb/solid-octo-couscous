@@ -1,0 +1,27 @@
+[Unit]
+After=local-fs.target
+ConditionPathExists=/var/lib/ansible/solid-octo-couscous/local.yml
+Description=Apply local solid-octo-couscous Ansible playbook on secrets change
+
+[Service]
+ExecStart=/usr/bin/flock /run/ansible-solid-octo-couscous.lock \
+    /usr/bin/ansible-playbook \
+    --connection=local \
+    --inventory=localhost, \
+    /var/lib/ansible/solid-octo-couscous/local.yml
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+NoNewPrivileges=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native
+Type=oneshot
+WorkingDirectory=/var/lib/ansible/solid-octo-couscous

@@ -4,7 +4,8 @@ Description=Pull and apply solid-octo-couscous Ansible playbook
 Wants=network-online.target
 
 [Service]
-ExecStart=/usr/bin/ansible-pull \
+ExecStart=/usr/bin/flock /run/ansible-solid-octo-couscous.lock \
+    /usr/bin/ansible-pull \
     --directory=/var/lib/ansible/solid-octo-couscous \
     --only-if-changed \
     --url=https://github.com/compact-orb/solid-octo-couscous.git
