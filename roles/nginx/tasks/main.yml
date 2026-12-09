@@ -24,9 +24,23 @@
     state: present
   notify: Reload nginx
 
+- name: Remove legacy gcm-control virtual host file
+  ansible.builtin.file:
+    path: /etc/nginx/conf.d/gcm-control.conf
+    state: absent
+  notify: Reload nginx
+
 - name: Configure virtual host and Let's Encrypt TLS certificate
   when: domain_name | default('') != ''
   block:
+    - name: Ensure NGINX locations directory exists
+      ansible.builtin.file:
+        path: "/etc/nginx/locations.d/{{ domain_name }}"
+        state: directory
+        owner: root
+        group: root
+        mode: '0755'
+
     - name: Check for Let's Encrypt TLS certificate
       ansible.builtin.stat:
         path: "/etc/letsencrypt/live/{{ domain_name }}/fullchain.pem"
@@ -34,8 +48,8 @@
 
     - name: Template initial NGINX configuration for ACME challenge
       ansible.builtin.template:
-        src: gcm-control.conf
-        dest: /etc/nginx/conf.d/gcm-control.conf
+        src: vhost.conf
+        dest: "/etc/nginx/conf.d/{{ domain_name }}.conf"
         owner: root
         group: root
         mode: '0644'
@@ -76,10 +90,19 @@
         path: "/etc/letsencrypt/live/{{ domain_name }}/fullchain.pem"
       register: _cert_stat
 
-    - name: Template NGINX gcm-control configuration
+    - name: Template shared NGINX virtual host
+      ansible.builtin.template:
+        src: vhost.conf
+        dest: "/etc/nginx/conf.d/{{ domain_name }}.conf"
+        owner: root
+        group: root
+        mode: '0644'
+      notify: Reload nginx
+
+    - name: Template gcm-control location snippet
       ansible.builtin.template:
         src: gcm-control.conf
-        dest: /etc/nginx/conf.d/gcm-control.conf
+        dest: "/etc/nginx/locations.d/{{ domain_name }}/gcm-control.conf"
         owner: root
         group: root
         mode: '0644'
