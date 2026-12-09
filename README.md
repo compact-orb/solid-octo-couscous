@@ -29,7 +29,7 @@ sudo chmod 0600 /etc/ansible/secrets.d/solid-octo-couscous.yml
 
 Optional overrides in `vars/main.yml`: `gcm_dns_domain` (default `gcm.internal`), `gcm_dns_upstreams` (default Quad9 and Cloudflare DoT), `gcm_p2p_port` (defaults to `secrets.p2p_port` or `0`). Secrets are written to `/etc/gcm-control/{bootstrap,control}.secret` and settings to `/etc/gcm-control/config.env`. After initial deployment, `ansible-apply-solid-octo-couscous.path` watches `/etc/ansible/secrets.d/solid-octo-couscous.yml` and re-applies `local.yml` automatically on save so `p2p_port` and secret updates take effect without waiting for a git commit.
 
-NGINX restricts `/v1/` to Bunny CDN edge IPs via `roles/bunny_cdn`. In Bunny Pull Zone settings, disable response buffering, compression, and caching on `/v1/events`.
+NGINX restricts `/v1/` to Bunny CDN edge IPs via `roles/bunny_cdn` and co-hosts cleanly with other playbooks via `/etc/nginx/conf.d/<domain_name>.conf` and `/etc/nginx/locations.d/<domain_name>/*.conf`. In Bunny Pull Zone settings, disable response buffering, compression, and caching on `/v1/events`.
 
 ## Deployment
 
