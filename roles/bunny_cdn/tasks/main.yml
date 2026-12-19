@@ -16,6 +16,14 @@
     mode: '0644'
     force: false
 
+- name: Ensure /usr/local/bin exists
+  ansible.builtin.file:
+    path: /usr/local/bin
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
 - name: Install Bunny CDN IP update script
   ansible.builtin.copy:
     src: update-bunny-ips.sh

@@ -4,4 +4,25 @@ Wants=network-online.target
 
 [Service]
 ExecStart=/usr/local/bin/update-bunny-ips.sh
+IOSchedulingClass=idle
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+Nice=19
+NoNewPrivileges=yes
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHome=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectSystem=strict
+ReadWritePaths=/etc/nginx/conf.d
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native
 Type=oneshot

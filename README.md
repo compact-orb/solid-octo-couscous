@@ -33,8 +33,31 @@ NGINX restricts `/v1/` to Bunny CDN edge IPs via `roles/bunny_cdn` and co-hosts 
 
 ## Deployment
 
+On a host provisioned with `potential-memory` (which installs `/usr/local/sbin/verified-ansible-pull` and `/etc/ansible/{repo,github}.asc`), bootstrap with verified commit signature enforcement:
+
 ```bash
-sudo ansible-pull \
+sudo /usr/local/sbin/verified-ansible-pull \
   --directory=/var/lib/ansible/solid-octo-couscous \
+  --github-key-file=/etc/ansible/github.asc \
+  --key-file=/etc/ansible/repo.asc \
   --url=https://github.com/compact-orb/solid-octo-couscous.git
+```
+
+For an initial bootstrap on a host without `verified-ansible-pull` yet installed, clone the repository, verify the commit signature against `roles/ansible_pull/files/repo.asc` (or `roles/ansible_pull/files/github.asc`), and run `local.yml` locally:
+
+```bash
+sudo ansible-playbook --connection=local --inventory=localhost, local.yml
+```
+
+Once applied, `ansible-pull-solid-octo-couscous.timer` runs hourly via `/usr/local/bin/ansible-pull-check.sh` and `/usr/local/sbin/verified-ansible-pull` (serialized with `/usr/bin/flock /run/ansible-local.lock`).
+
+## Validation & CI
+
+GitHub Actions (`.github/workflows/ci.yml`) validates every pull request and push to `main` with:
+
+```bash
+ansible-playbook --syntax-check local.yml
+yamllint -d "{extends: default, rules: {line-length: {max: 120}}}" local.yml vars/main.yml roles/
+bash -n roles/ansible_pull/files/ansible-pull-check.sh roles/ansible_pull/files/verified-ansible-pull roles/bunny_cdn/files/update-bunny-ips.sh
+shellcheck roles/ansible_pull/files/ansible-pull-check.sh roles/ansible_pull/files/verified-ansible-pull roles/bunny_cdn/files/update-bunny-ips.sh
 ```
