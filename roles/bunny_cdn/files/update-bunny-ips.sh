@@ -2,24 +2,106 @@
 set -euo pipefail
 IFS=$'\n\t'
 
-out="/etc/nginx/conf.d/bunny_ips.conf"
-tmp="$(mktemp /etc/nginx/conf.d/.bunny_ips.conf.XXXXXX)"
+out="${BUNNY_IPS_OUT:-/etc/nginx/conf.d/bunny_ips.conf}"
+out_dir="$(dirname -- "${out}")"
+tmp=""
 bak=""
-trap 'rm --force -- "${tmp}" "${bak}"' EXIT
+raw_v4=""
+raw_v6=""
+
+cleanup() {
+    local path
+    for path in "${tmp}" "${bak}" "${raw_v4}" "${raw_v6}"; do
+        if [[ -n "${path}" ]]; then
+            rm --force -- "${path}"
+        fi
+    done
+}
+trap cleanup EXIT
 
 url_v4="https://bunnycdn.com/api/system/edgeserverlist/plain"
 url_v6="https://bunnycdn.com/api/system/edgeserverlist/ipv6/plain"
+max_bytes=1048576
 
-ips="$(
-    curl --connect-timeout 10 --fail --max-time 30 --proto "=https" --silent --tlsv1.3 \
-        "${url_v4}" "${url_v6}" | tr --delete '\r' | sed '/^$/d'
-)"
+raw_v4="$(mktemp)"
+raw_v6="$(mktemp)"
 
-if [[ -z "${ips}" ]] || grep --extended-regexp --invert-match --quiet '^[0-9a-fA-F.:/]+$' <<<"${ips}"; then
-    printf 'ERROR: Invalid or empty Bunny CDN edge IP list\n' >&2
+curl --connect-timeout 10 --fail --max-filesize "${max_bytes}" --max-time 30 \
+    --output "${raw_v4}" --proto "=https" --silent --tlsv1.3 -- "${url_v4}"
+curl --connect-timeout 10 --fail --max-filesize "${max_bytes}" --max-time 30 \
+    --output "${raw_v6}" --proto "=https" --silent --tlsv1.3 -- "${url_v6}"
+
+if ! ips="$(
+    python3 - "${raw_v4}" "${raw_v6}" "${max_bytes}" <<'EOF'
+import ipaddress
+import sys
+
+
+def load_family(path, network_cls, min_prefix, max_bytes, label):
+    with open(path, "rb") as handle:
+        raw = handle.read(max_bytes + 1)
+    if len(raw) > max_bytes:
+        raise ValueError(f"{label} list exceeds {max_bytes} bytes")
+    try:
+        text = raw.decode("ascii")
+    except UnicodeDecodeError as exc:
+        raise ValueError(f"{label} list contains non-ASCII bytes") from exc
+
+    entries = []
+    for raw_line in text.split("\n"):
+        line = raw_line[:-1] if raw_line.endswith("\r") else raw_line
+        if not line:
+            continue
+        net = network_cls(line, strict=True)
+        if (
+            net.prefixlen < min_prefix
+            or not net.is_global
+            or net.is_private
+            or net.is_loopback
+            or net.is_link_local
+            or net.is_multicast
+            or net.is_reserved
+            or net.is_unspecified
+        ):
+            raise ValueError(f"Rejected non-public or overly broad {label} entry: {line}")
+        formatted = (
+            str(net.network_address)
+            if net.prefixlen == net.max_prefixlen
+            else str(net)
+        )
+        entries.append(formatted)
+
+    if not entries:
+        raise ValueError(f"Empty {label} edge IP list")
+    return list(dict.fromkeys(entries))
+
+
+def main():
+    v4_path, v6_path, max_bytes_raw = sys.argv[1:4]
+    max_bytes = int(max_bytes_raw)
+    v4 = load_family(v4_path, ipaddress.IPv4Network, 24, max_bytes, "IPv4")
+    v6 = load_family(v6_path, ipaddress.IPv6Network, 48, max_bytes, "IPv6")
+    for entry in v4 + v6:
+        print(entry)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except ValueError as exc:
+        sys.stderr.write(f"ERROR: {exc}\n")
+        sys.exit(1)
+EOF
+)"; then
     exit 1
 fi
 
+if [[ -z "${ips}" ]]; then
+    printf 'ERROR: Empty Bunny CDN edge IP list\n' >&2
+    exit 1
+fi
+
+tmp="$(mktemp "${out_dir}/.bunny_ips.conf.XXXXXX")"
 {
     cat <<'EOF'
 real_ip_header X-Forwarded-For;
@@ -41,7 +123,7 @@ if [[ -f "${out}" ]]; then
     if cmp --silent -- "${tmp}" "${out}"; then
         exit 0
     fi
-    bak="$(mktemp /etc/nginx/conf.d/.bunny_ips.bak.XXXXXX)"
+    bak="$(mktemp "${out_dir}/.bunny_ips.bak.XXXXXX")"
     cp --preserve=mode -- "${out}" "${bak}"
 fi
 mv --force -- "${tmp}" "${out}"

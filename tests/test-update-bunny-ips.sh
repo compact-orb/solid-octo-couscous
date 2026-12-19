@@ -1,0 +1,286 @@
+#!/usr/bin/env bash
+set -euo pipefail
+IFS=$'\n\t'
+
+repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+script_under_test="${repo_root}/roles/bunny_cdn/files/update-bunny-ips.sh"
+
+run_dir="$(mktemp --directory)"
+server_pid=""
+
+cleanup() {
+    if [[ -n "${server_pid}" ]]; then
+        kill "${server_pid}" 2>/dev/null || true
+        wait "${server_pid}" 2>/dev/null || true
+    fi
+    rm --force --recursive -- "${run_dir}"
+}
+trap cleanup EXIT
+
+mkdir --parents -- "${run_dir}/bin" "${run_dir}/conf.d" "${run_dir}/www"
+port_file="${run_dir}/port"
+
+python3 - "${run_dir}/www" "${port_file}" <<'EOF' &
+import http.server
+import os
+import socketserver
+import sys
+
+www_dir, port_file = sys.argv[1:3]
+os.chdir(www_dir)
+
+
+class QuietHandler(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, format, *args):
+        return
+
+
+class QuietTCPServer(socketserver.TCPServer):
+    allow_reuse_address = True
+
+    def handle_error(self, request, client_address):
+        return
+
+
+with QuietTCPServer(("127.0.0.1", 0), QuietHandler) as httpd:
+    port = httpd.server_address[1]
+    with open(port_file, "w", encoding="ascii") as handle:
+        handle.write(str(port))
+    httpd.serve_forever()
+EOF
+server_pid="$!"
+
+for (( i = 0; i < 50; i++ )); do
+    if [[ -s "${port_file}" ]]; then
+        break
+    fi
+    sleep 0.1
+done
+
+if [[ ! -s "${port_file}" ]]; then
+    printf 'ERROR: Mock HTTP server did not start\n' >&2
+    exit 1
+fi
+port="$(<"${port_file}")"
+real_curl="$(command -v curl)"
+
+cat >"${run_dir}/bin/curl" <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+IFS=\$'\\n\\t'
+
+has_connect_timeout=0
+has_fail=0
+has_max_filesize=0
+has_max_time=0
+has_proto=0
+has_silent=0
+has_tlsv13=0
+output_path=""
+urls=()
+
+while (( \$# > 0 )); do
+    case "\${1}" in
+        --connect-timeout)
+            [[ "\${2:-}" == "10" ]] && has_connect_timeout=1
+            shift 2
+            ;;
+        --fail)
+            has_fail=1
+            shift
+            ;;
+        --max-filesize)
+            [[ "\${2:-}" == "1048576" ]] && has_max_filesize=1
+            shift 2
+            ;;
+        --max-time)
+            [[ "\${2:-}" == "30" ]] && has_max_time=1
+            shift 2
+            ;;
+        --output)
+            output_path="\${2:-}"
+            shift 2
+            ;;
+        --proto)
+            [[ "\${2:-}" == "=https" ]] && has_proto=1
+            shift 2
+            ;;
+        --silent)
+            has_silent=1
+            shift
+            ;;
+        --tlsv1.3)
+            has_tlsv13=1
+            shift
+            ;;
+        --)
+            shift
+            while (( \$# > 0 )); do
+                urls+=("\${1}")
+                shift
+            done
+            ;;
+        https://*)
+            urls+=("\${1}")
+            shift
+            ;;
+        *)
+            printf 'ERROR: Unexpected curl argument: %s\\n' "\${1}" >&2
+            exit 2
+            ;;
+    esac
+done
+
+if (( has_connect_timeout == 0 || has_fail == 0 || has_max_filesize == 0 || \
+    has_max_time == 0 || has_proto == 0 || has_silent == 0 || has_tlsv13 == 0 )); then
+    printf 'ERROR: Missing required curl hardening flags\\n' >&2
+    exit 2
+fi
+
+if (( \${#urls[@]} != 1 )); then
+    printf 'ERROR: Expected exactly 1 URL per curl call, got %d\\n' "\${#urls[@]}" >&2
+    exit 2
+fi
+
+case "\${urls[0]}" in
+    "https://bunnycdn.com/api/system/edgeserverlist/plain")
+        local_url="http://127.0.0.1:${port}/v4.txt"
+        ;;
+    "https://bunnycdn.com/api/system/edgeserverlist/ipv6/plain")
+        local_url="http://127.0.0.1:${port}/v6.txt"
+        ;;
+    *)
+        printf 'ERROR: Unexpected URL: %s\\n' "\${urls[0]}" >&2
+        exit 2
+        ;;
+esac
+
+exec "${real_curl}" --fail --max-filesize 1048576 --silent \
+    --output "\${output_path}" -- "\${local_url}"
+EOF
+chmod 0755 -- "${run_dir}/bin/curl"
+
+cat >"${run_dir}/bin/nginx" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+exit 0
+EOF
+chmod 0755 -- "${run_dir}/bin/nginx"
+
+cat >"${run_dir}/bin/systemctl" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+exit 1
+EOF
+chmod 0755 -- "${run_dir}/bin/systemctl"
+
+out_file="${run_dir}/conf.d/bunny_ips.conf"
+
+run_updater() {
+    PATH="${run_dir}/bin:${PATH}" BUNNY_IPS_OUT="${out_file}" \
+        bash "${script_under_test}"
+}
+
+assert_rejects() {
+    local name="${1}"
+    local v4_body="${2}"
+    local v6_body="${3}"
+    local before_hash=""
+    local after_hash=""
+
+    printf '%b' "${v4_body}" >"${run_dir}/www/v4.txt"
+    printf '%b' "${v6_body}" >"${run_dir}/www/v6.txt"
+
+    if [[ -f "${out_file}" ]]; then
+        before_hash="$(sha256sum -- "${out_file}")"
+    fi
+
+    if run_updater >/dev/null 2>&1; then
+        printf 'FAIL: Expected rejection for case: %s\n' "${name}" >&2
+        exit 1
+    fi
+
+    if [[ -n "${before_hash}" ]]; then
+        after_hash="$(sha256sum -- "${out_file}")"
+        if [[ "${before_hash}" != "${after_hash}" ]]; then
+            printf 'FAIL: bunny_ips.conf was modified on rejected case: %s\n' "${name}" >&2
+            exit 1
+        fi
+    elif [[ -e "${out_file}" ]]; then
+        printf 'FAIL: bunny_ips.conf was created on rejected case: %s\n' "${name}" >&2
+        exit 1
+    fi
+
+    printf 'PASS (rejected): %s\n' "${name}"
+}
+
+# 1. Reject 0.0.0.0/0 and ::/0 before any bunny_ips.conf exists
+assert_rejects "wildcard 0.0.0.0/0 and ::/0" "0.0.0.0/0\n" "::/0\n"
+
+# 2. Accept valid public IPv4 and IPv6 hosts and bounded CIDRs (including CRLF and no trailing newline on v4)
+printf '185.93.2.1\r\n185.93.2.0/24' >"${run_dir}/www/v4.txt"
+printf '2a02:6ea0:c000::1\r\n2a02:6ea0:c001::/48\n' >"${run_dir}/www/v6.txt"
+output="$(run_updater)"
+if [[ "${output}" != "Updated ${out_file}" ]]; then
+    printf 'FAIL: Expected Updated message, got: %s\n' "${output}" >&2
+    exit 1
+fi
+grep --fixed-strings --quiet 'set_real_ip_from 185.93.2.1;' "${out_file}"
+grep --fixed-strings --quiet 'set_real_ip_from 185.93.2.0/24;' "${out_file}"
+grep --fixed-strings --quiet 'set_real_ip_from 2a02:6ea0:c000::1;' "${out_file}"
+grep --fixed-strings --quiet 'set_real_ip_from 2a02:6ea0:c001::/48;' "${out_file}"
+grep --fixed-strings --quiet '    185.93.2.1 1;' "${out_file}"
+grep --fixed-strings --quiet '    2a02:6ea0:c001::/48 1;' "${out_file}"
+printf 'PASS (accepted): valid public IPv4/IPv6 hosts and bounded CIDRs\n'
+
+# 3. Unchanged feed exits 0 without reporting an update
+output="$(run_updater)"
+if [[ -n "${output}" ]]; then
+    printf 'FAIL: Expected empty output on unchanged feed, got: %s\n' "${output}" >&2
+    exit 1
+fi
+printf 'PASS (unchanged): skipped rewrite on identical feed\n'
+
+# 4. Reject broad, private, loopback, link-local, multicast, non-strict, wrong-family, malformed, and empty feeds
+assert_rejects "broad IPv4 /23" "185.93.0.0/23\n" "2a02:6ea0:c000::1\n"
+assert_rejects "broad IPv6 /47" "185.93.2.1\n" "2a02:6ea0::/47\n"
+assert_rejects "IPv4 loopback" "127.0.0.1\n" "2a02:6ea0:c000::1\n"
+assert_rejects "IPv6 loopback" "185.93.2.1\n" "::1\n"
+assert_rejects "RFC 1918 10.0.0.0/8" "10.0.0.0/8\n" "2a02:6ea0:c000::1\n"
+assert_rejects "RFC 1918 192.168.1.1" "192.168.1.1\n" "2a02:6ea0:c000::1\n"
+assert_rejects "IPv6 ULA fc00::1" "185.93.2.1\n" "fc00::1\n"
+assert_rejects "IPv4 link-local" "169.254.1.1\n" "2a02:6ea0:c000::1\n"
+assert_rejects "IPv6 link-local" "185.93.2.1\n" "fe80::1\n"
+assert_rejects "IPv4 multicast" "224.0.0.1\n" "2a02:6ea0:c000::1\n"
+assert_rejects "IPv6 multicast" "185.93.2.1\n" "ff02::1\n"
+assert_rejects "non-strict CIDR host bits" "185.93.2.1/24\n" "2a02:6ea0:c000::1\n"
+assert_rejects "IPv6 in IPv4 feed" "2a02:6ea0:c000::1\n" "2a02:6ea0:c000::1\n"
+assert_rejects "IPv4 in IPv6 feed" "185.93.2.1\n" "185.93.2.1\n"
+assert_rejects "malformed NGINX injection" "185.93.2.1; allow all;\n" "2a02:6ea0:c000::1\n"
+assert_rejects "malformed non-IP token" "not-an-ip\n" "2a02:6ea0:c000::1\n"
+assert_rejects "leading whitespace" " 185.93.2.1\n" "2a02:6ea0:c000::1\n"
+assert_rejects "empty IPv4 feed" "" "2a02:6ea0:c000::1\n"
+assert_rejects "empty IPv6 feed" "185.93.2.1\n" ""
+
+# 5. Reject oversized feed (> 1048576 bytes)
+python3 - "${run_dir}/www/v4.txt" <<'EOF'
+import sys
+
+with open(sys.argv[1], "w", encoding="ascii") as handle:
+    line = "185.93.2.1\n"
+    handle.write(line * (1048576 // len(line) + 2))
+EOF
+printf '2a02:6ea0:c000::1\n' >"${run_dir}/www/v6.txt"
+before_hash="$(sha256sum -- "${out_file}")"
+if run_updater >/dev/null 2>&1; then
+    printf 'FAIL: Expected rejection for oversized feed\n' >&2
+    exit 1
+fi
+after_hash="$(sha256sum -- "${out_file}")"
+if [[ "${before_hash}" != "${after_hash}" ]]; then
+    printf 'FAIL: bunny_ips.conf was modified on oversized feed\n' >&2
+    exit 1
+fi
+printf 'PASS (rejected): oversized feed (> 1048576 bytes)\n'
+
+printf 'All update-bunny-ips.sh regression tests passed.\n'
