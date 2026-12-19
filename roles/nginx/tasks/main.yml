@@ -99,6 +99,15 @@
         mode: '0644'
       notify: Reload nginx
 
+    - name: Template gcm-control upstream configuration
+      ansible.builtin.template:
+        src: gcm-control-upstream.conf
+        dest: /etc/nginx/conf.d/gcm-control-upstream.conf
+        owner: root
+        group: root
+        mode: '0644'
+      notify: Reload nginx
+
     - name: Template gcm-control location snippet
       ansible.builtin.template:
         src: gcm-control.conf
