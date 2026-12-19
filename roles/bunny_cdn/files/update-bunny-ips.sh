@@ -11,7 +11,7 @@ url_v4="https://bunnycdn.com/api/system/edgeserverlist/plain"
 url_v6="https://bunnycdn.com/api/system/edgeserverlist/ipv6/plain"
 
 ips="$(
-    curl --fail --proto "=https" --silent --tlsv1.3 \
+    curl --connect-timeout 10 --fail --max-time 30 --proto "=https" --silent --tlsv1.3 \
         "${url_v4}" "${url_v6}" | tr --delete '\r' | sed '/^$/d'
 )"
 
@@ -34,6 +34,9 @@ EOF
 
 chmod 0644 "${tmp}"
 if [[ -f "${out}" ]]; then
+    if cmp -s "${tmp}" "${out}"; then
+        exit 0
+    fi
     bak="$(mktemp /etc/nginx/conf.d/.bunny_ips.bak.XXXXXX)"
     cp --preserve=mode "${out}" "${bak}"
 fi
@@ -50,3 +53,5 @@ if command -v nginx >/dev/null 2>&1; then
         systemctl reload nginx.service || true
     fi
 fi
+
+echo "Updated ${out}"
