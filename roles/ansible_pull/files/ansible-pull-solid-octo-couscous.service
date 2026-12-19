@@ -4,13 +4,19 @@ Description=Pull and apply solid-octo-couscous Ansible playbook
 Wants=network-online.target
 
 [Service]
-ExecStart=/usr/bin/flock /run/ansible-local.lock \
-    /usr/bin/ansible-pull \
+ExecCondition=/usr/local/bin/ansible-pull-check.sh \
     --directory=/var/lib/ansible/solid-octo-couscous \
-    --only-if-changed \
     --url=https://github.com/compact-orb/solid-octo-couscous.git
+ExecStart=/usr/bin/flock /run/ansible-local.lock \
+    /usr/local/sbin/verified-ansible-pull \
+    --directory=/var/lib/ansible/solid-octo-couscous \
+    --github-key-file=/etc/ansible/github.asc \
+    --key-file=/etc/ansible/repo.asc \
+    --url=https://github.com/compact-orb/solid-octo-couscous.git
+IOSchedulingClass=idle
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
+Nice=19
 NoNewPrivileges=yes
 PrivateDevices=yes
 PrivateTmp=yes
@@ -22,5 +28,6 @@ ProtectKernelModules=yes
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
 RestrictRealtime=yes
 RestrictSUIDSGID=yes
+SuccessExitStatus=0
 SystemCallArchitectures=native
 Type=oneshot

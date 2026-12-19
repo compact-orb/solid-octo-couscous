@@ -5,7 +5,7 @@ IFS=$'\n\t'
 out="/etc/nginx/conf.d/bunny_ips.conf"
 tmp="$(mktemp /etc/nginx/conf.d/.bunny_ips.conf.XXXXXX)"
 bak=""
-trap 'rm --force "${tmp}" "${bak}"' EXIT
+trap 'rm --force -- "${tmp}" "${bak}"' EXIT
 
 url_v4="https://bunnycdn.com/api/system/edgeserverlist/plain"
 url_v6="https://bunnycdn.com/api/system/edgeserverlist/ipv6/plain"
@@ -15,8 +15,8 @@ ips="$(
         "${url_v4}" "${url_v6}" | tr --delete '\r' | sed '/^$/d'
 )"
 
-if [[ -z "${ips}" ]] || grep -Evq '^[0-9a-fA-F.:/]+$' <<<"${ips}"; then
-    echo "Error: Invalid or empty Bunny CDN edge IP list" >&2
+if [[ -z "${ips}" ]] || grep --extended-regexp --invert-match --quiet '^[0-9a-fA-F.:/]+$' <<<"${ips}"; then
+    printf 'ERROR: Invalid or empty Bunny CDN edge IP list\n' >&2
     exit 1
 fi
 
@@ -27,25 +27,29 @@ real_ip_recursive on;
 
 EOF
     sed 's/^/set_real_ip_from /; s/$/;/' <<<"${ips}"
-    printf '\ngeo $realip_remote_addr $is_bunny_cdn {\n    default 0;\n'
+    cat <<'EOF'
+
+geo $realip_remote_addr $is_bunny_cdn {
+    default 0;
+EOF
     sed 's/^/    /; s/$/ 1;/' <<<"${ips}"
     printf '}\n'
 } >"${tmp}"
 
-chmod 0644 "${tmp}"
+chmod 0644 -- "${tmp}"
 if [[ -f "${out}" ]]; then
-    if cmp -s "${tmp}" "${out}"; then
+    if cmp --silent -- "${tmp}" "${out}"; then
         exit 0
     fi
     bak="$(mktemp /etc/nginx/conf.d/.bunny_ips.bak.XXXXXX)"
-    cp --preserve=mode "${out}" "${bak}"
+    cp --preserve=mode -- "${out}" "${bak}"
 fi
-mv --force "${tmp}" "${out}"
+mv --force -- "${tmp}" "${out}"
 
 if command -v nginx >/dev/null 2>&1; then
     if ! nginx -t >/dev/null 2>&1; then
-        [[ -n "${bak}" ]] && mv --force "${bak}" "${out}"
-        echo "Error: nginx -t failed with updated bunny_ips.conf" >&2
+        [[ -n "${bak}" ]] && mv --force -- "${bak}" "${out}"
+        printf 'ERROR: nginx -t failed with updated bunny_ips.conf\n' >&2
         exit 1
     fi
     if command -v systemctl >/dev/null 2>&1 &&
@@ -54,4 +58,4 @@ if command -v nginx >/dev/null 2>&1; then
     fi
 fi
 
-echo "Updated ${out}"
+printf 'Updated %s\n' "${out}"

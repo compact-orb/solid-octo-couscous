@@ -1,4 +1,60 @@
 ---
+- name: Create /etc/ansible
+  ansible.builtin.file:
+    path: /etc/ansible
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Copy repo.asc to /etc/ansible
+  ansible.builtin.copy:
+    src: repo.asc
+    dest: /etc/ansible/repo.asc
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: Copy github.asc to /etc/ansible
+  ansible.builtin.copy:
+    src: github.asc
+    dest: /etc/ansible/github.asc
+    owner: root
+    group: root
+    mode: '0644'
+
+- name: Create /usr/local/bin
+  ansible.builtin.file:
+    path: /usr/local/bin
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Copy ansible-pull-check.sh to /usr/local/bin
+  ansible.builtin.copy:
+    src: ansible-pull-check.sh
+    dest: /usr/local/bin/ansible-pull-check.sh
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Create /usr/local/sbin
+  ansible.builtin.file:
+    path: /usr/local/sbin
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Copy verified-ansible-pull to /usr/local/sbin
+  ansible.builtin.copy:
+    src: verified-ansible-pull
+    dest: /usr/local/sbin/verified-ansible-pull
+    owner: root
+    group: root
+    mode: '0755'
+
 - name: Install ansible-pull service
   ansible.builtin.copy:
     src: ansible-pull-solid-octo-couscous.service
