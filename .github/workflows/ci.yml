@@ -61,9 +61,9 @@ jobs:
           scripts=()
           while IFS= read -r -d '' script; do
             scripts+=("${script}")
-          done < <(find roles -name '*.sh' -print0)
+          done < <(find roles tests -name '*.sh' -print0)
           if (( ${#scripts[@]} == 0 )); then
-            echo "ERROR: No .sh files found under roles/" >&2
+            echo "ERROR: No .sh files found under roles/ or tests/" >&2
             exit 1
           fi
           if [[ ! -f roles/ansible_pull/files/verified-ansible-pull ]]; then
@@ -76,3 +76,7 @@ jobs:
           done
           shellcheck "${scripts[@]}"
           echo "Checked ${#scripts[@]} shell scripts."
+
+      - name: Run Regression Tests
+        run: |
+          bash tests/test-update-bunny-ips.sh
