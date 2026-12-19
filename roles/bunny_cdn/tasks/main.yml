@@ -28,7 +28,7 @@
   ansible.builtin.command:
     cmd: /usr/local/bin/update-bunny-ips.sh
   register: _bunny_run
-  changed_when: false
+  changed_when: _bunny_run.rc == 0 and 'Updated ' in _bunny_run.stdout
   failed_when: false
 
 - name: Install systemd service for Bunny IP sync
