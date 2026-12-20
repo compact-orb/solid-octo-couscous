@@ -13,7 +13,7 @@
         file: /etc/ansible/secrets.d/solid-octo-couscous.yml
       failed_when: false
 
-    - name: Check if systemd is running
+    - name: Check if systemd is running  # noqa: command-instead-of-module
       ansible.builtin.command:
         cmd: systemctl is-system-running
       register: _systemd_check
