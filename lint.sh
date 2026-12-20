@@ -103,8 +103,16 @@ check_ansible() {
         local.yml \
         vars/main.yml \
         roles/
-    ansible-lint
-    ansible-playbook --syntax-check local.yml
+    local ansible_lint_bin ansible_lint_dir ansible_path="${PATH}"
+    if ansible_lint_bin="$(command -v ansible-lint)" &&
+        [[ "${ansible_lint_bin}" == /* ]]; then
+        ansible_lint_dir="$(dirname "${ansible_lint_bin}")"
+        if [[ -x "${ansible_lint_dir}/ansible-playbook" ]]; then
+            ansible_path="${ansible_lint_dir}:${PATH}"
+        fi
+    fi
+    PATH="${ansible_path}" ansible-lint
+    PATH="${ansible_path}" ansible-playbook --syntax-check local.yml
 }
 
 run_unit_tests() {
