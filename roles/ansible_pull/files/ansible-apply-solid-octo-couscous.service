@@ -26,5 +26,6 @@ RestrictRealtime=yes
 RestrictSUIDSGID=yes
 SuccessExitStatus=0
 SystemCallArchitectures=native
+TimeoutStartSec=30min
 Type=oneshot
 WorkingDirectory=/var/lib/ansible/solid-octo-couscous
