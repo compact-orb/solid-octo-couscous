@@ -53,11 +53,8 @@ Once applied, `ansible-pull-solid-octo-couscous.timer` runs hourly via `/usr/loc
 
 ## Validation & CI
 
-GitHub Actions (`.github/workflows/ci.yml`) validates every pull request and push to `main` with:
+GitHub Actions (`.github/workflows/ci.yml`) validates every pull request and push to `main` using the shared `./lint.sh` script (`./lint.sh --lint-only`, `python3 -m unittest discover`, and `bash tests/test-update-bunny-ips.sh`). Run the full lint and test suite locally with:
 
 ```bash
-ansible-playbook --syntax-check local.yml
-yamllint -d "{extends: default, rules: {line-length: {max: 120}}}" local.yml vars/main.yml roles/
-bash -n roles/ansible_pull/files/ansible-pull-check.sh roles/ansible_pull/files/verified-ansible-pull roles/bunny_cdn/files/update-bunny-ips.sh
-shellcheck roles/ansible_pull/files/ansible-pull-check.sh roles/ansible_pull/files/verified-ansible-pull roles/bunny_cdn/files/update-bunny-ips.sh
+./lint.sh
 ```

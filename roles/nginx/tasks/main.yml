@@ -80,6 +80,7 @@
           - "{{ domain_name }}"
           - -w
           - /var/www/letsencrypt
+        creates: "/etc/letsencrypt/live/{{ domain_name }}/fullchain.pem"
       when:
         - systemd_is_booted
         - certbot_email | default('') != ''

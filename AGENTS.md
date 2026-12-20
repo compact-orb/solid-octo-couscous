@@ -22,10 +22,7 @@ Sibling checkouts may exist at `../<repo>`:
 ## Verification
 
 ```bash
-ansible-playbook --syntax-check local.yml
-yamllint -d "{extends: default, rules: {line-length: {max: 120}}}" local.yml vars/main.yml roles/
-bash -n roles/ansible_pull/files/ansible-pull-check.sh roles/ansible_pull/files/verified-ansible-pull roles/bunny_cdn/files/update-bunny-ips.sh
-shellcheck roles/ansible_pull/files/ansible-pull-check.sh roles/ansible_pull/files/verified-ansible-pull roles/bunny_cdn/files/update-bunny-ips.sh
+./lint.sh
 systemd-analyze verify roles/ansible_pull/files/*.service roles/ansible_pull/files/*.timer roles/ansible_pull/files/*.path roles/bunny_cdn/files/*.service roles/bunny_cdn/files/*.timer
 diff -u roles/ansible_pull/files/repo.asc ../potential-memory/roles/ansible_pull/files/repo.asc
 diff -u roles/ansible_pull/files/github.asc ../potential-memory/roles/ansible_pull/files/github.asc
