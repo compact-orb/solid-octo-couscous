@@ -51,14 +51,12 @@
     name: nginx
     groups: gcm-control
     append: true
-  notify: Restart nginx
-
-- name: Flush handlers before starting gcm-control
-  ansible.builtin.meta: flush_handlers
+  register: _nginx_gcm_group
 
 - name: Enable and start gcm-control service when secrets are configured
   ansible.builtin.systemd_service:
     name: gcm-control.service
+    daemon_reload: "{{ systemd_is_booted | bool }}"
     enabled: true
     state: "{{ 'started' if systemd_is_booted else omit }}"
   when:

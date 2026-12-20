@@ -39,6 +39,15 @@
   changed_when: _bunny_run.rc == 0 and 'Updated ' in _bunny_run.stdout
   failed_when: false
 
+- name: Warn if initial Bunny CDN IP update failed
+  ansible.builtin.debug:
+    msg: >-
+      Initial Bunny CDN IP update failed (rc={{ _bunny_run.rc }}):
+      {{ _bunny_run.stderr | default('') | trim | default('no error output', true) }}.
+      The fail-closed placeholder /etc/nginx/conf.d/bunny_ips.conf remains active
+      until update-bunny-ips.timer succeeds.
+  when: (_bunny_run.rc | default(0)) != 0
+
 - name: Install systemd service for Bunny IP sync
   ansible.builtin.copy:
     src: update-bunny-ips.service
@@ -57,11 +66,9 @@
     mode: '0644'
   notify: Reload systemd manager
 
-- name: Flush handlers before enabling update-bunny-ips.timer
-  ansible.builtin.meta: flush_handlers
-
 - name: Enable update-bunny-ips.timer
   ansible.builtin.systemd_service:
     name: update-bunny-ips.timer
+    daemon_reload: "{{ systemd_is_booted | bool }}"
     enabled: true
     state: "{{ 'started' if systemd_is_booted else omit }}"

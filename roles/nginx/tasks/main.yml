@@ -118,14 +118,18 @@
         mode: '0644'
       notify: Reload nginx
 
-- name: Flush handlers before enabling nginx
-  ansible.builtin.meta: flush_handlers
-
 - name: Enable and start nginx service
   ansible.builtin.systemd_service:
     name: nginx.service
     enabled: true
     state: "{{ 'started' if systemd_is_booted else omit }}"
+
+- name: Schedule nginx restart after gcm-control group membership change  # noqa: no-handler
+  ansible.builtin.debug:
+    msg: Scheduling nginx restart to apply gcm-control group membership.
+  changed_when: true
+  when: (_nginx_gcm_group | default({})).changed | default(false)
+  notify: Restart nginx
 
 - name: Enable and start certbot renewal timer
   ansible.builtin.systemd_service:

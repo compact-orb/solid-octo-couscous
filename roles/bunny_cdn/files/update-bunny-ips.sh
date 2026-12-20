@@ -27,9 +27,9 @@ raw_v4="$(mktemp)"
 raw_v6="$(mktemp)"
 
 curl --connect-timeout 10 --fail --max-filesize "${max_bytes}" --max-time 30 \
-    --output "${raw_v4}" --proto "=https" --silent --tlsv1.3 -- "${url_v4}"
+    --output "${raw_v4}" --proto "=https" --show-error --silent --tlsv1.3 -- "${url_v4}"
 curl --connect-timeout 10 --fail --max-filesize "${max_bytes}" --max-time 30 \
-    --output "${raw_v6}" --proto "=https" --silent --tlsv1.3 -- "${url_v6}"
+    --output "${raw_v6}" --proto "=https" --show-error --silent --tlsv1.3 -- "${url_v6}"
 
 if ! ips="$(
     python3 - "${raw_v4}" "${raw_v6}" "${max_bytes}" <<'EOF'
@@ -127,16 +127,22 @@ if [[ -f "${out}" ]]; then
     cp --preserve=mode -- "${out}" "${bak}"
 fi
 mv --force -- "${tmp}" "${out}"
+tmp=""
 
 if command -v nginx >/dev/null 2>&1; then
-    if ! nginx -t >/dev/null 2>&1; then
-        [[ -n "${bak}" ]] && mv --force -- "${bak}" "${out}"
+    if ! nginx -t >/dev/null; then
+        if [[ -n "${bak}" ]]; then
+            mv --force -- "${bak}" "${out}"
+            bak=""
+        else
+            rm --force -- "${out}"
+        fi
         printf 'ERROR: nginx -t failed with updated bunny_ips.conf\n' >&2
         exit 1
     fi
     if command -v systemctl >/dev/null 2>&1 &&
         systemctl is-active --quiet nginx.service; then
-        systemctl reload nginx.service || true
+        systemctl reload nginx.service
     fi
 fi
 
