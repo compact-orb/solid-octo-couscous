@@ -48,6 +48,8 @@ while (( $# > 0 )); do
     case "${1}" in
         -h|--help)
             if (( $# != 1 )) || [[ -n "${mode}" ]] || (( force != 0 )); then
+                printf 'ERROR: %s cannot be combined with other arguments\n' \
+                    "${1}" >&2
                 usage >&2
                 exit 2
             fi

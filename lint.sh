@@ -147,8 +147,9 @@ case "${1:-}" in
     "")
         ;;
     -h|--help)
-        shift
-        if [[ $# -ne 0 ]]; then
+        if [[ $# -gt 1 ]]; then
+            printf 'ERROR: %s cannot be combined with other arguments\n' \
+                "${1}" >&2
             usage >&2
             exit 2
         fi
@@ -164,11 +165,25 @@ case "${1:-}" in
         shift
         ;;
     *)
+        printf 'ERROR: Unknown argument: %s\n' "${1}" >&2
         usage >&2
         exit 2
         ;;
 esac
 if [[ $# -ne 0 ]]; then
+    case "${1}" in
+        --lint-only|--tests-only)
+            printf 'ERROR: Conflicting or duplicate mode flag: %s\n' \
+                "${1}" >&2
+            ;;
+        -h|--help)
+            printf 'ERROR: %s cannot be combined with other arguments\n' \
+                "${1}" >&2
+            ;;
+        *)
+            printf 'ERROR: Unexpected extra argument: %s\n' "${1}" >&2
+            ;;
+    esac
     usage >&2
     exit 2
 fi

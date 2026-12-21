@@ -88,16 +88,25 @@ class TestSyncProbableDoodle(unittest.TestCase):
             ("--target",),
             ("--target=",),
             ("--help", "--sync"),
+            ("-h", "--check"),
+            ("--sync", "--help"),
+            ("--force", "-h"),
         )
         for args in bad_invocations:
-            result = self._run_script(*args)
-            self.assertEqual(
-                result.returncode,
-                2,
-                msg=f"Expected exit 2 for {args}, got {result.returncode}",
-            )
-            self.assertEqual(result.stdout, "")
-            self.assertIn("Usage: sync-probable-doodle.sh", result.stderr)
+            with self.subTest(args=args):
+                result = self._run_script(*args)
+                self.assertEqual(
+                    result.returncode,
+                    2,
+                    msg=f"Expected exit 2 for {args}, got {result.returncode}",
+                )
+                self.assertEqual(result.stdout, "")
+                self.assertIn("ERROR:", result.stderr)
+                self.assertIn("Usage: sync-probable-doodle.sh", result.stderr)
+                self.assertLess(
+                    result.stderr.index("ERROR:"),
+                    result.stderr.index("Usage: sync-probable-doodle.sh"),
+                )
 
     def test_missing_target_directory_exits_one(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

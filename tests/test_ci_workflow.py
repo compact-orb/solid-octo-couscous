@@ -20,7 +20,11 @@ def _load_ci_workflow() -> dict[object, object]:
 
 
 class TestCiWorkflow(unittest.TestCase):
-    """Tests for GitHub Actions CI trigger and concurrency configuration."""
+    """Tests for GitHub Actions CI triggers, concurrency, and job policies.
+
+    Covers workflow triggers, concurrency, job timeouts, apt-get retries,
+    potential-memory parity, and probable-doodle parity and permissions.
+    """
 
     def test_push_trigger_is_restricted_to_main(self) -> None:
         workflow = _load_ci_workflow()
