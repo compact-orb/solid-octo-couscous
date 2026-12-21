@@ -76,3 +76,46 @@ jobs:
             fi
           done
           exit "${failed}"
+
+      - name: Check Shared probable-doodle Parity
+        run: |
+          tmp_dir="$(mktemp --directory)"
+          trap 'rm --force --recursive -- "${tmp_dir}"' EXIT
+          GIT_TERMINAL_PROMPT=0 git clone \
+            --branch=main \
+            --depth=1 \
+            --single-branch \
+            https://github.com/compact-orb/probable-doodle.git \
+            "${tmp_dir}/probable-doodle"
+          # Phase 1 (warn-only): print unified diffs and emit GitHub warning
+          # annotations without failing unrelated PRs until probable-doodle
+          # merges the shared file sync. Set STRICT_PARITY=1 to block merges.
+          STRICT_PARITY=0
+          drifted=0
+          for file in \
+            roles/bunny_cdn/files/bunny_ips.conf \
+            roles/bunny_cdn/files/update-bunny-ips.service \
+            roles/bunny_cdn/files/update-bunny-ips.sh \
+            roles/bunny_cdn/files/update-bunny-ips.timer \
+            roles/bunny_cdn/handlers/main.yml \
+            roles/bunny_cdn/tasks/main.yml \
+            roles/nginx/handlers/main.yml \
+            roles/nginx/templates/vhost.conf; do
+            if ! diff -u \
+              "${file}" \
+              "${tmp_dir}/probable-doodle/${file}"; then
+              if [[ "${STRICT_PARITY}" -eq 1 ]]; then
+                echo "::error file=${file}::${file} differs from compact-orb/probable-doodle"
+              else
+                echo "::warning file=${file}::${file} differs from compact-orb/probable-doodle"
+              fi
+              drifted=$((drifted + 1))
+            fi
+          done
+          if [[ "${drifted}" -ne 0 ]]; then
+            if [[ "${STRICT_PARITY}" -eq 1 ]]; then
+              echo "::error::${drifted} shared file(s) differ from compact-orb/probable-doodle"
+              exit 1
+            fi
+            echo "::warning::${drifted} shared file(s) differ from compact-orb/probable-doodle (warn-only mode)"
+          fi

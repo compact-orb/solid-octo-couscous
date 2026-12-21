@@ -60,12 +60,20 @@ Once applied, `ansible-pull-solid-octo-couscous.timer` runs hourly via `/usr/loc
 
 GitHub Actions (`.github/workflows/ci.yml`) validates every pull request and push to `main`:
 
-- **Lint & syntax checks (`./lint.sh --lint-only`):** `bash -n` and `shellcheck` across all shell scripts (including `roles/`, `lint.sh`, and `tests/test-update-bunny-ips.sh`), Python test compilation (`tests/*.py`), workflow YAML validation (`.github/workflows/*.yml`), `yamllint`, `ansible-lint`, and `ansible-playbook --syntax-check local.yml`.
+- **Lint & syntax checks (`./lint.sh --lint-only`):** `bash -n` and `shellcheck` across all shell scripts (including `roles/`, `lint.sh`, `sync-probable-doodle.sh`, and `tests/test-update-bunny-ips.sh`), Python test compilation (`tests/*.py`), workflow YAML validation (`.github/workflows/*.yml`), `yamllint`, `ansible-lint`, and `ansible-playbook --syntax-check local.yml`.
 - **Unit & regression tests:** `python3 -m unittest discover` and `bash tests/test-update-bunny-ips.sh`.
 - **Shared `ansible-pull` parity:** `diff -u` of `repo.asc`, `github.asc`, `ansible-pull-check.sh`, and `verified-ansible-pull` against `potential-memory`.
+- **Shared `probable-doodle` parity:** `diff -u` of the six files under `roles/bunny_cdn/`, `roles/nginx/handlers/main.yml`, and `roles/nginx/templates/vhost.conf` against `probable-doodle` (runs in phase-1 warn-only mode emitting GitHub warning annotations until `probable-doodle` merges the shared file sync, then promoted to blocking via `STRICT_PARITY=1`).
 
 Run the full offline lint, unit, and regression test suite locally with:
 
 ```bash
 ./lint.sh
+```
+
+Check parity or sync the eight shared NGINX and Bunny CDN files into a sibling `../probable-doodle` checkout with:
+
+```bash
+./sync-probable-doodle.sh          # check mode (prints unified diffs)
+./sync-probable-doodle.sh --sync   # copy all eight shared files (refuses dirty tree without --force)
 ```
