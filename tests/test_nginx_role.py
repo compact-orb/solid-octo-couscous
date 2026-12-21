@@ -161,7 +161,9 @@ class TestNginxRoleTasks(unittest.TestCase):
                 msg=f"Expected invalid domain to be rejected: {domain!r}",
             )
 
-    def test_acme_restart_is_gated_by_nginx_t(self) -> None:
+    def test_acme_start_and_reload_are_idempotent_and_gated_by_nginx_t(
+        self,
+    ) -> None:
         tasks = _load_nginx_tasks()
         vhost_blocks = [
             task
@@ -182,8 +184,33 @@ class TestNginxRoleTasks(unittest.TestCase):
             and "not _cert_stat.stat.exists" in _when_conditions(task)
         ]
         self.assertEqual(len(acme_template_indices), 1)
+        template_idx = acme_template_indices[0]
+        template_task = block_tasks[template_idx]
+        assert isinstance(template_task, dict)
+        template_register = template_task.get("register")
+        self.assertIsInstance(
+            template_register,
+            str,
+            msg="Initial ACME vhost.conf template task must register its result",
+        )
+        assert isinstance(template_register, str)
+        self.assertNotEqual(template_register.strip(), "")
 
         acme_restart_indices = [
+            idx
+            for idx, task in enumerate(block_tasks)
+            if isinstance(task, dict)
+            and isinstance(task.get("ansible.builtin.systemd_service"), dict)
+            and task["ansible.builtin.systemd_service"].get("state")
+            == "restarted"
+        ]
+        self.assertEqual(
+            len(acme_restart_indices),
+            0,
+            msg="domain_name block must not use state: restarted on nginx.service",
+        )
+
+        acme_start_indices = [
             idx
             for idx, task in enumerate(block_tasks)
             if isinstance(task, dict)
@@ -191,9 +218,29 @@ class TestNginxRoleTasks(unittest.TestCase):
             and task["ansible.builtin.systemd_service"].get("name")
             == "nginx.service"
             and task["ansible.builtin.systemd_service"].get("state")
-            == "restarted"
+            == "started"
         ]
-        self.assertEqual(len(acme_restart_indices), 1)
+        self.assertEqual(
+            len(acme_start_indices),
+            1,
+            msg="Expected one idempotent nginx.service started task in domain_name block",
+        )
+
+        acme_reload_indices = [
+            idx
+            for idx, task in enumerate(block_tasks)
+            if isinstance(task, dict)
+            and isinstance(task.get("ansible.builtin.systemd_service"), dict)
+            and task["ansible.builtin.systemd_service"].get("name")
+            == "nginx.service"
+            and task["ansible.builtin.systemd_service"].get("state")
+            == "reloaded"
+        ]
+        self.assertEqual(
+            len(acme_reload_indices),
+            1,
+            msg="Expected one change-gated nginx.service reloaded task in domain_name block",
+        )
 
         nginx_t_indices = [
             idx
@@ -206,19 +253,54 @@ class TestNginxRoleTasks(unittest.TestCase):
             msg="Expected one nginx -t gate inside domain_name block",
         )
 
-        template_idx = acme_template_indices[0]
+        certbot_indices = [
+            idx
+            for idx, task in enumerate(block_tasks)
+            if isinstance(task, dict)
+            and isinstance(task.get("ansible.builtin.command"), dict)
+            and isinstance(task["ansible.builtin.command"].get("argv"), list)
+            and task["ansible.builtin.command"]["argv"][:1] == ["certbot"]
+        ]
+        self.assertEqual(len(certbot_indices), 1)
+
         gate_idx = nginx_t_indices[0]
-        restart_idx = acme_restart_indices[0]
+        start_idx = acme_start_indices[0]
+        reload_idx = acme_reload_indices[0]
+        certbot_idx = certbot_indices[0]
         self.assertLess(template_idx, gate_idx)
-        self.assertLess(gate_idx, restart_idx)
+        self.assertLess(gate_idx, start_idx)
+        self.assertLess(start_idx, reload_idx)
+        self.assertLess(reload_idx, certbot_idx)
 
         gate_task = block_tasks[gate_idx]
         assert isinstance(gate_task, dict)
         self.assertIs(gate_task.get("changed_when"), False)
         self.assertNotIn("check_mode", gate_task)
-        when_conditions = _when_conditions(gate_task)
-        self.assertIn("systemd_is_booted", when_conditions)
-        self.assertIn("not _cert_stat.stat.exists", when_conditions)
+        gate_when = _when_conditions(gate_task)
+        self.assertIn("systemd_is_booted", gate_when)
+        self.assertIn("not _cert_stat.stat.exists", gate_when)
+
+        start_task = block_tasks[start_idx]
+        assert isinstance(start_task, dict)
+        start_register = start_task.get("register")
+        self.assertIsInstance(
+            start_register,
+            str,
+            msg="ACME nginx.service started task must register its result",
+        )
+        assert isinstance(start_register, str)
+        self.assertNotEqual(start_register.strip(), "")
+        start_when = _when_conditions(start_task)
+        self.assertIn("systemd_is_booted", start_when)
+        self.assertIn("not _cert_stat.stat.exists", start_when)
+
+        reload_task = block_tasks[reload_idx]
+        assert isinstance(reload_task, dict)
+        reload_when = _when_conditions(reload_task)
+        self.assertIn("systemd_is_booted", reload_when)
+        self.assertIn("not _cert_stat.stat.exists", reload_when)
+        self.assertIn(f"{template_register}.changed", reload_when)
+        self.assertIn(f"not {start_register}.changed", reload_when)
 
     def test_post_template_nginx_t_gate_precedes_service_start(self) -> None:
         tasks = _load_nginx_tasks()
