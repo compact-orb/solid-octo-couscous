@@ -151,6 +151,73 @@ class TestCiWorkflow(unittest.TestCase):
         ):
             self.assertIn(shared_file, run_cmd)
 
+    def test_ci_checks_shared_probable_doodle_parity(self) -> None:
+        workflow = _load_ci_workflow()
+        self.assertEqual(workflow.get("permissions"), {"contents": "read"})
+
+        jobs = workflow.get("jobs")
+        self.assertIsInstance(jobs, dict)
+        assert isinstance(jobs, dict)
+
+        ci_job = jobs.get("ci")
+        self.assertIsInstance(ci_job, dict)
+        assert isinstance(ci_job, dict)
+        steps = ci_job.get("steps")
+        self.assertIsInstance(steps, list)
+        assert isinstance(steps, list)
+
+        checkout_steps = [
+            step
+            for step in steps
+            if isinstance(step, dict)
+            and isinstance(step.get("uses"), str)
+            and step["uses"].startswith("actions/checkout@")
+        ]
+        self.assertEqual(len(checkout_steps), 1)
+        checkout_with = checkout_steps[0].get("with")
+        self.assertIsInstance(checkout_with, dict)
+        assert isinstance(checkout_with, dict)
+        self.assertIs(checkout_with.get("persist-credentials"), False)
+
+        parity_steps = [
+            step
+            for step in steps
+            if isinstance(step, dict)
+            and step.get("name") == "Check Shared probable-doodle Parity"
+        ]
+        self.assertEqual(
+            len(parity_steps),
+            1,
+            msg="Expected a Check Shared probable-doodle Parity step",
+        )
+        run_cmd = parity_steps[0].get("run", "")
+        self.assertIsInstance(run_cmd, str)
+        assert isinstance(run_cmd, str)
+
+        for token in (
+            "GIT_TERMINAL_PROMPT=0 git clone",
+            "--branch=main",
+            "--depth=1",
+            "--single-branch",
+            "https://github.com/compact-orb/probable-doodle.git",
+            "diff -u",
+            "::warning file=${file}::",
+            "STRICT_PARITY=0",
+        ):
+            self.assertIn(token, run_cmd)
+
+        for shared_file in (
+            "roles/bunny_cdn/files/bunny_ips.conf",
+            "roles/bunny_cdn/files/update-bunny-ips.service",
+            "roles/bunny_cdn/files/update-bunny-ips.sh",
+            "roles/bunny_cdn/files/update-bunny-ips.timer",
+            "roles/bunny_cdn/handlers/main.yml",
+            "roles/bunny_cdn/tasks/main.yml",
+            "roles/nginx/handlers/main.yml",
+            "roles/nginx/templates/vhost.conf",
+        ):
+            self.assertIn(shared_file, run_cmd)
+
 
 if __name__ == "__main__":
     unittest.main()

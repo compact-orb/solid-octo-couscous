@@ -21,10 +21,12 @@ Sibling checkouts may exist at `../<repo>`:
 
 ## Verification
 
-`./lint.sh` runs `bash -n` and `shellcheck` across all shell scripts (including `roles/`, `lint.sh`, and `tests/test-update-bunny-ips.sh`), Python test compilation (`tests/*.py`), workflow YAML validation (`.github/workflows/*.yml`), `yamllint`, `ansible-lint`, `ansible-playbook --syntax-check local.yml`, `python3 -m unittest discover`, and `bash tests/test-update-bunny-ips.sh`:
+`./lint.sh` runs `bash -n` and `shellcheck` across all shell scripts (including `roles/`, `lint.sh`, `sync-probable-doodle.sh`, and `tests/test-update-bunny-ips.sh`), Python test compilation (`tests/*.py`), workflow YAML validation (`.github/workflows/*.yml`), `yamllint`, `ansible-lint`, `ansible-playbook --syntax-check local.yml`, `python3 -m unittest discover`, and `bash tests/test-update-bunny-ips.sh`. Use `./sync-probable-doodle.sh` (check mode by default, `--sync` to copy all eight shared files into a clean `../probable-doodle` checkout, or `--sync --force` to overwrite a dirty working tree) to keep `probable-doodle` in parity:
 
 ```bash
 ./lint.sh
+./sync-probable-doodle.sh
+./sync-probable-doodle.sh --sync
 systemd-analyze verify roles/ansible_pull/files/*.service roles/ansible_pull/files/*.timer roles/ansible_pull/files/*.path roles/bunny_cdn/files/*.service roles/bunny_cdn/files/*.timer
 diff -u roles/ansible_pull/files/repo.asc ../potential-memory/roles/ansible_pull/files/repo.asc
 diff -u roles/ansible_pull/files/github.asc ../potential-memory/roles/ansible_pull/files/github.asc
