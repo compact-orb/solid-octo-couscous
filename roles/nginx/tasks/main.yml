@@ -69,9 +69,10 @@
         owner: root
         group: root
         mode: '0644'
+      register: _acme_vhost_template
       when: not _cert_stat.stat.exists
 
-    - name: Validate NGINX configuration before ACME restart
+    - name: Validate NGINX configuration before ACME service start or reload
       ansible.builtin.command:
         argv:
           - nginx
@@ -81,13 +82,24 @@
         - systemd_is_booted
         - not _cert_stat.stat.exists
 
-    - name: Restart nginx to load ACME challenge configuration
+    - name: Ensure nginx is started for ACME challenge
       ansible.builtin.systemd_service:
         name: nginx.service
-        state: restarted
+        state: started
+      register: _acme_nginx_start
       when:
         - systemd_is_booted
         - not _cert_stat.stat.exists
+
+    - name: Reload nginx to load updated ACME challenge configuration  # noqa: no-handler
+      ansible.builtin.systemd_service:
+        name: nginx.service
+        state: reloaded
+      when:
+        - systemd_is_booted
+        - not _cert_stat.stat.exists
+        - _acme_vhost_template.changed
+        - not _acme_nginx_start.changed
 
     - name: Issue Let's Encrypt TLS certificate via certbot
       ansible.builtin.command:
