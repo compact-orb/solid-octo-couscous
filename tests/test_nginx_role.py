@@ -1,0 +1,266 @@
+#!/usr/bin/env python3
+"""Unit tests for roles/nginx/tasks/main.yml validation gates."""
+
+from __future__ import annotations
+
+import ast
+import re
+import unittest
+from pathlib import Path
+
+import yaml
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+NGINX_TASKS_PATH = REPO_ROOT / "roles" / "nginx" / "tasks" / "main.yml"
+NGINX_CONF_PATH = "/etc/nginx/nginx.conf"
+
+
+def _load_nginx_tasks() -> list[dict[object, object]]:
+    with NGINX_TASKS_PATH.open(encoding="utf-8") as handle:
+        data = yaml.safe_load(handle)
+    assert isinstance(data, list)
+    for task in data:
+        assert isinstance(task, dict)
+    return data
+
+
+def _when_conditions(task: dict[object, object]) -> list[object]:
+    when_clause = task.get("when")
+    if isinstance(when_clause, list):
+        return when_clause
+    if when_clause is None:
+        return []
+    return [when_clause]
+
+
+def _is_nginx_t_command(task: dict[object, object]) -> bool:
+    cmd_args = task.get("ansible.builtin.command")
+    if isinstance(cmd_args, dict):
+        if cmd_args.get("argv") == ["nginx", "-t"]:
+            return True
+        if cmd_args.get("cmd") == "nginx -t":
+            return True
+    elif cmd_args == "nginx -t":
+        return True
+    return False
+
+
+def _extract_domain_regex(expr: str) -> str:
+    match = re.search(r"domain_name\s+is\s+regex\((.*)\)\s*$", expr, re.DOTALL)
+    assert match is not None, f"Could not extract regex from: {expr!r}"
+    inner = match.group(1).strip()
+    parts = [part.strip() for part in inner.split("~")]
+    literals = [ast.literal_eval(part) for part in parts]
+    assert all(isinstance(lit, str) for lit in literals)
+    return "".join(literals)
+
+
+class TestNginxRoleTasks(unittest.TestCase):
+    """Verify domain_name and nginx -t validation gates in roles/nginx."""
+
+    def test_nginx_conf_lineinfile_uses_validate(self) -> None:
+        tasks = _load_nginx_tasks()
+        lineinfile_tasks = [
+            task
+            for task in tasks
+            if isinstance(task.get("ansible.builtin.lineinfile"), dict)
+            and task["ansible.builtin.lineinfile"].get("path")
+            == NGINX_CONF_PATH
+        ]
+        self.assertEqual(
+            len(lineinfile_tasks),
+            1,
+            msg=f"Expected one lineinfile task for {NGINX_CONF_PATH}",
+        )
+        params = lineinfile_tasks[0]["ansible.builtin.lineinfile"]
+        assert isinstance(params, dict)
+        self.assertEqual(params.get("validate"), "nginx -t -c %s")
+
+    def test_domain_name_assert_is_first_in_vhost_block(self) -> None:
+        tasks = _load_nginx_tasks()
+        vhost_blocks = [
+            task
+            for task in tasks
+            if isinstance(task.get("block"), list)
+            and "domain_name" in str(task.get("when", ""))
+        ]
+        self.assertEqual(
+            len(vhost_blocks),
+            1,
+            msg="Expected one domain_name virtual host block",
+        )
+        block_tasks = vhost_blocks[0]["block"]
+        assert isinstance(block_tasks, list)
+        self.assertGreater(len(block_tasks), 0)
+
+        first_task = block_tasks[0]
+        self.assertIsInstance(first_task, dict)
+        assert isinstance(first_task, dict)
+        assert_params = first_task.get("ansible.builtin.assert")
+        self.assertIsInstance(
+            assert_params,
+            dict,
+            msg="First task in domain_name block must be ansible.builtin.assert",
+        )
+        assert isinstance(assert_params, dict)
+
+        that = assert_params.get("that")
+        self.assertIsInstance(that, list)
+        assert isinstance(that, list)
+        self.assertIn("domain_name is string", that)
+        self.assertIn("domain_name | length <= 253", that)
+
+        regex_checks = [
+            item
+            for item in that
+            if isinstance(item, str) and "domain_name is regex(" in item
+        ]
+        self.assertEqual(
+            len(regex_checks),
+            1,
+            msg="Expected one domain_name regex assertion",
+        )
+        pattern = re.compile(_extract_domain_regex(regex_checks[0]))
+
+        valid_domains = (
+            "gcm.example.com",
+            "a.b",
+            "sub-1.example-2.co.uk",
+            "0.1.example.org",
+            "A.Example.COM",
+        )
+        for domain in valid_domains:
+            self.assertIsNotNone(
+                pattern.search(domain),
+                msg=f"Expected valid domain to match: {domain!r}",
+            )
+
+        invalid_domains = (
+            "",
+            "localhost",
+            "gcm.example.com\n",
+            "gcm.example.com ",
+            " gcm.example.com",
+            "gcm.example.com; return 200;",
+            "gcm.example.com{",
+            "gcm.example.com}",
+            "../etc/nginx/nginx.conf",
+            "gcm.example.com/foo",
+            "gcm.example.com'foo",
+            'gcm.example.com"foo',
+            ".example.com",
+            "example.com.",
+            "a..example.com",
+            "-bad.example.com",
+            "bad-.example.com",
+            "a" * 64 + ".example.com",
+        )
+        for domain in invalid_domains:
+            self.assertIsNone(
+                pattern.search(domain),
+                msg=f"Expected invalid domain to be rejected: {domain!r}",
+            )
+
+    def test_acme_restart_is_gated_by_nginx_t(self) -> None:
+        tasks = _load_nginx_tasks()
+        vhost_blocks = [
+            task
+            for task in tasks
+            if isinstance(task.get("block"), list)
+            and "domain_name" in str(task.get("when", ""))
+        ]
+        self.assertEqual(len(vhost_blocks), 1)
+        block_tasks = vhost_blocks[0]["block"]
+        assert isinstance(block_tasks, list)
+
+        acme_template_indices = [
+            idx
+            for idx, task in enumerate(block_tasks)
+            if isinstance(task, dict)
+            and isinstance(task.get("ansible.builtin.template"), dict)
+            and task["ansible.builtin.template"].get("src") == "vhost.conf"
+            and "not _cert_stat.stat.exists" in _when_conditions(task)
+        ]
+        self.assertEqual(len(acme_template_indices), 1)
+
+        acme_restart_indices = [
+            idx
+            for idx, task in enumerate(block_tasks)
+            if isinstance(task, dict)
+            and isinstance(task.get("ansible.builtin.systemd_service"), dict)
+            and task["ansible.builtin.systemd_service"].get("name")
+            == "nginx.service"
+            and task["ansible.builtin.systemd_service"].get("state")
+            == "restarted"
+        ]
+        self.assertEqual(len(acme_restart_indices), 1)
+
+        nginx_t_indices = [
+            idx
+            for idx, task in enumerate(block_tasks)
+            if isinstance(task, dict) and _is_nginx_t_command(task)
+        ]
+        self.assertEqual(
+            len(nginx_t_indices),
+            1,
+            msg="Expected one nginx -t gate inside domain_name block",
+        )
+
+        template_idx = acme_template_indices[0]
+        gate_idx = nginx_t_indices[0]
+        restart_idx = acme_restart_indices[0]
+        self.assertLess(template_idx, gate_idx)
+        self.assertLess(gate_idx, restart_idx)
+
+        gate_task = block_tasks[gate_idx]
+        assert isinstance(gate_task, dict)
+        self.assertIs(gate_task.get("changed_when"), False)
+        self.assertNotIn("check_mode", gate_task)
+        when_conditions = _when_conditions(gate_task)
+        self.assertIn("systemd_is_booted", when_conditions)
+        self.assertIn("not _cert_stat.stat.exists", when_conditions)
+
+    def test_post_template_nginx_t_gate_precedes_service_start(self) -> None:
+        tasks = _load_nginx_tasks()
+
+        block_indices = [
+            idx
+            for idx, task in enumerate(tasks)
+            if isinstance(task.get("block"), list)
+            and "domain_name" in str(task.get("when", ""))
+        ]
+        self.assertEqual(len(block_indices), 1)
+
+        start_indices = [
+            idx
+            for idx, task in enumerate(tasks)
+            if isinstance(task.get("ansible.builtin.systemd_service"), dict)
+            and task["ansible.builtin.systemd_service"].get("name")
+            == "nginx.service"
+            and task["ansible.builtin.systemd_service"].get("enabled") is True
+        ]
+        self.assertEqual(len(start_indices), 1)
+
+        gate_indices = [
+            idx for idx, task in enumerate(tasks) if _is_nginx_t_command(task)
+        ]
+        self.assertEqual(
+            len(gate_indices),
+            1,
+            msg="Expected one top-level nginx -t gate after templates",
+        )
+
+        block_idx = block_indices[0]
+        gate_idx = gate_indices[0]
+        start_idx = start_indices[0]
+        self.assertLess(block_idx, gate_idx)
+        self.assertLess(gate_idx, start_idx)
+
+        gate_task = tasks[gate_idx]
+        self.assertIs(gate_task.get("changed_when"), False)
+        self.assertNotIn("check_mode", gate_task)
+        self.assertIn("systemd_is_booted", _when_conditions(gate_task))
+
+
+if __name__ == "__main__":
+    unittest.main()
