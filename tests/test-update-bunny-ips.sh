@@ -74,6 +74,7 @@ has_fail=0
 has_max_filesize=0
 has_max_time=0
 has_proto=0
+has_show_error=0
 has_silent=0
 has_tlsv13=0
 output_path=""
@@ -105,6 +106,10 @@ while (( \$# > 0 )); do
             [[ "\${2:-}" == "=https" ]] && has_proto=1
             shift 2
             ;;
+        --show-error)
+            has_show_error=1
+            shift
+            ;;
         --silent)
             has_silent=1
             shift
@@ -132,7 +137,8 @@ while (( \$# > 0 )); do
 done
 
 if (( has_connect_timeout == 0 || has_fail == 0 || has_max_filesize == 0 || \
-    has_max_time == 0 || has_proto == 0 || has_silent == 0 || has_tlsv13 == 0 )); then
+    has_max_time == 0 || has_proto == 0 || has_show_error == 0 || \
+    has_silent == 0 || has_tlsv13 == 0 )); then
     printf 'ERROR: Missing required curl hardening flags\\n' >&2
     exit 2
 fi
@@ -155,7 +161,7 @@ case "\${urls[0]}" in
         ;;
 esac
 
-exec "${real_curl}" --fail --max-filesize 1048576 --silent \
+exec "${real_curl}" --fail --max-filesize 1048576 --show-error --silent \
     --output "\${output_path}" -- "\${local_url}"
 EOF
 chmod 0755 -- "${run_dir}/bin/curl"
@@ -282,5 +288,86 @@ if [[ "${before_hash}" != "${after_hash}" ]]; then
     exit 1
 fi
 printf 'PASS (rejected): oversized feed (> 1048576 bytes)\n'
+
+# 6. First-run nginx -t failure removes newly created target, preserves stderr, and exits non-zero
+cat >"${run_dir}/bin/nginx" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+printf 'nginx: [emerg] synthetic test syntax failure\n' >&2
+exit 1
+EOF
+chmod 0755 -- "${run_dir}/bin/nginx"
+
+first_run_out="${run_dir}/conf.d/bunny_ips_first_run.conf"
+printf '185.93.2.1\n' >"${run_dir}/www/v4.txt"
+printf '2a02:6ea0:c000::1\n' >"${run_dir}/www/v6.txt"
+stderr_file="${run_dir}/nginx_first_run.stderr"
+if PATH="${run_dir}/bin:${PATH}" BUNNY_IPS_OUT="${first_run_out}" \
+    bash "${script_under_test}" >/dev/null 2>"${stderr_file}"; then
+    printf 'FAIL: Expected non-zero exit on first-run nginx -t failure\n' >&2
+    exit 1
+fi
+if [[ -e "${first_run_out}" ]]; then
+    printf 'FAIL: Newly created target file was not removed after first-run nginx -t failure\n' >&2
+    exit 1
+fi
+grep --fixed-strings --quiet 'nginx: [emerg] synthetic test syntax failure' "${stderr_file}"
+grep --fixed-strings --quiet 'ERROR: nginx -t failed with updated bunny_ips.conf' "${stderr_file}"
+if compgen -G "${run_dir}/conf.d/.bunny_ips.*" >/dev/null; then
+    printf 'FAIL: Leftover temporary files found after first-run nginx -t failure\n' >&2
+    exit 1
+fi
+printf 'PASS (first-run rollback): removed target and preserved nginx -t stderr\n'
+
+# 7. Existing-file nginx -t failure restores previous file and preserves stderr
+printf '185.93.2.99\n' >"${run_dir}/www/v4.txt"
+printf '2a02:6ea0:c000::99\n' >"${run_dir}/www/v6.txt"
+before_hash="$(sha256sum -- "${out_file}")"
+stderr_file="${run_dir}/nginx_existing.stderr"
+if run_updater >/dev/null 2>"${stderr_file}"; then
+    printf 'FAIL: Expected non-zero exit on existing-file nginx -t failure\n' >&2
+    exit 1
+fi
+after_hash="$(sha256sum -- "${out_file}")"
+if [[ "${before_hash}" != "${after_hash}" ]]; then
+    printf 'FAIL: Existing bunny_ips.conf was not restored after nginx -t failure\n' >&2
+    exit 1
+fi
+grep --fixed-strings --quiet 'nginx: [emerg] synthetic test syntax failure' "${stderr_file}"
+if compgen -G "${run_dir}/conf.d/.bunny_ips.*" >/dev/null; then
+    printf 'FAIL: Leftover temporary files found after existing-file nginx -t failure\n' >&2
+    exit 1
+fi
+printf 'PASS (existing rollback): restored target and preserved nginx -t stderr\n'
+
+# 8. systemctl reload nginx.service failure propagates non-zero exit and stderr
+cat >"${run_dir}/bin/nginx" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+exit 0
+EOF
+chmod 0755 -- "${run_dir}/bin/nginx"
+
+cat >"${run_dir}/bin/systemctl" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "${1:-}" == "is-active" ]]; then
+    exit 0
+fi
+if [[ "${1:-}" == "reload" && "${2:-}" == "nginx.service" ]]; then
+    printf 'Job for nginx.service failed.\n' >&2
+    exit 1
+fi
+exit 1
+EOF
+chmod 0755 -- "${run_dir}/bin/systemctl"
+
+stderr_file="${run_dir}/systemctl_reload.stderr"
+if run_updater >/dev/null 2>"${stderr_file}"; then
+    printf 'FAIL: Expected non-zero exit when systemctl reload nginx.service fails\n' >&2
+    exit 1
+fi
+grep --fixed-strings --quiet 'Job for nginx.service failed.' "${stderr_file}"
+printf 'PASS (reload failure): propagated systemctl reload nginx.service failure\n'
 
 printf 'All update-bunny-ips.sh regression tests passed.\n'

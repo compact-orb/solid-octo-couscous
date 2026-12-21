@@ -8,4 +8,7 @@
   ansible.builtin.systemd_service:
     name: gcm-control.service
     state: restarted
-  when: systemd_is_booted
+  when:
+    - systemd_is_booted
+    - secrets.bootstrap_secret | default('') != ''
+    - secrets.control_secret | default('') != ''
