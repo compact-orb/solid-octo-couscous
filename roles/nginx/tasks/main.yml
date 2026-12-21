@@ -22,6 +22,7 @@
     regexp: '^\s*include\s+(/etc/nginx/)?conf\.d/\*\.conf;'
     line: "\tinclude conf.d/*.conf;"
     state: present
+    validate: 'nginx -t -c %s'
   notify: Reload nginx
 
 - name: Remove legacy gcm-control virtual host file
@@ -33,6 +34,21 @@
 - name: Configure virtual host and Let's Encrypt TLS certificate
   when: domain_name | default('') != ''
   block:
+    - name: Validate domain_name is a valid DNS hostname
+      ansible.builtin.assert:
+        that:
+          - domain_name is string
+          - domain_name | length <= 253
+          - >-
+            domain_name is regex(
+            '\\A[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?'
+            ~ '(?:\\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+\\Z'
+            )
+        fail_msg: >-
+          domain_name must be a valid DNS hostname without whitespace,
+          slashes, quotes, or NGINX directive delimiters.
+        quiet: true
+
     - name: Ensure NGINX locations directory exists
       ansible.builtin.file:
         path: "/etc/nginx/locations.d/{{ domain_name }}"
@@ -54,6 +70,16 @@
         group: root
         mode: '0644'
       when: not _cert_stat.stat.exists
+
+    - name: Validate NGINX configuration before ACME restart
+      ansible.builtin.command:
+        argv:
+          - nginx
+          - -t
+      changed_when: false
+      when:
+        - systemd_is_booted
+        - not _cert_stat.stat.exists
 
     - name: Restart nginx to load ACME challenge configuration
       ansible.builtin.systemd_service:
@@ -117,6 +143,14 @@
         group: root
         mode: '0644'
       notify: Reload nginx
+
+- name: Validate NGINX configuration before starting or reloading service
+  ansible.builtin.command:
+    argv:
+      - nginx
+      - -t
+  changed_when: false
+  when: systemd_is_booted
 
 - name: Enable and start nginx service
   ansible.builtin.systemd_service:
