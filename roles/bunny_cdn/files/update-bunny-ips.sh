@@ -63,9 +63,13 @@ raw_v4="$(mktemp)"
 raw_v6="$(mktemp)"
 
 curl --connect-timeout 10 --fail --max-filesize "${max_bytes}" --max-time 30 \
-    --output "${raw_v4}" --proto "=https" --show-error --silent --tlsv1.3 -- "${url_v4}"
+    --output "${raw_v4}" --proto "=https" --retry 3 --retry-connrefused \
+    --retry-delay 2 --retry-max-time 60 --show-error --silent --tlsv1.3 -- \
+    "${url_v4}"
 curl --connect-timeout 10 --fail --max-filesize "${max_bytes}" --max-time 30 \
-    --output "${raw_v6}" --proto "=https" --show-error --silent --tlsv1.3 -- "${url_v6}"
+    --output "${raw_v6}" --proto "=https" --retry 3 --retry-connrefused \
+    --retry-delay 2 --retry-max-time 60 --show-error --silent --tlsv1.3 -- \
+    "${url_v6}"
 
 if ! ips="$(
     python3 - "${raw_v4}" "${raw_v6}" "${max_bytes}" <<'EOF'

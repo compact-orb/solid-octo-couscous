@@ -74,6 +74,10 @@ has_fail=0
 has_max_filesize=0
 has_max_time=0
 has_proto=0
+has_retry=0
+has_retry_connrefused=0
+has_retry_delay=0
+has_retry_max_time=0
 has_show_error=0
 has_silent=0
 has_tlsv13=0
@@ -104,6 +108,22 @@ while (( \$# > 0 )); do
             ;;
         --proto)
             [[ "\${2:-}" == "=https" ]] && has_proto=1
+            shift 2
+            ;;
+        --retry)
+            [[ "\${2:-}" == "3" ]] && has_retry=1
+            shift 2
+            ;;
+        --retry-connrefused)
+            has_retry_connrefused=1
+            shift
+            ;;
+        --retry-delay)
+            [[ "\${2:-}" == "2" ]] && has_retry_delay=1
+            shift 2
+            ;;
+        --retry-max-time)
+            [[ "\${2:-}" == "60" ]] && has_retry_max_time=1
             shift 2
             ;;
         --show-error)
@@ -137,7 +157,9 @@ while (( \$# > 0 )); do
 done
 
 if (( has_connect_timeout == 0 || has_fail == 0 || has_max_filesize == 0 || \
-    has_max_time == 0 || has_proto == 0 || has_show_error == 0 || \
+    has_max_time == 0 || has_proto == 0 || has_retry == 0 || \
+    has_retry_connrefused == 0 || has_retry_delay == 0 || \
+    has_retry_max_time == 0 || has_show_error == 0 || \
     has_silent == 0 || has_tlsv13 == 0 )); then
     printf 'ERROR: Missing required curl hardening flags\\n' >&2
     exit 2

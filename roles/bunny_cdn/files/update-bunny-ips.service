@@ -4,7 +4,7 @@ Description=Update Bunny CDN edge IP allowlist for NGINX
 Wants=network-online.target
 
 [Service]
-ExecStart=/usr/local/bin/update-bunny-ips.sh
+ExecStart=/usr/bin/flock /run/ansible-local.lock /usr/local/bin/update-bunny-ips.sh
 IOSchedulingClass=idle
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
@@ -20,12 +20,14 @@ ProtectKernelLogs=yes
 ProtectKernelModules=yes
 ProtectKernelTunables=yes
 ProtectSystem=strict
-# update-bunny-ips.sh runs `nginx -t`, which checks NGINX log and temp
-# directories; leading '-' prefixes mark them optional if absent on the host.
-ReadWritePaths=/etc/nginx/conf.d -/var/log/nginx -/var/tmp/nginx
+# /run is needed for /run/ansible-local.lock; update-bunny-ips.sh also runs
+# `nginx -t`, which checks NGINX log and temp directories (leading '-' prefixes
+# mark them optional if absent on the host).
+ReadWritePaths=/etc/nginx/conf.d /run -/var/log/nginx -/var/tmp/nginx
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 RestrictNamespaces=yes
 RestrictRealtime=yes
 RestrictSUIDSGID=yes
 SystemCallArchitectures=native
+TimeoutStartSec=30min
 Type=oneshot

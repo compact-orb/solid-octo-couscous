@@ -84,31 +84,74 @@ def _validate_ansible_service_unit(path: Path) -> list[str]:
     return errors
 
 
-def _discover_ansible_service_units(root: Path) -> list[Path]:
-    """Find all ansible-pull* and ansible-apply* service units under roles/."""
+def _discover_locked_service_units(root: Path) -> list[Path]:
+    """Find all flock-serialized service units under roles/."""
     roles_dir = root / "roles"
     units = sorted(
         {
             *roles_dir.rglob("ansible-pull*.service"),
             *roles_dir.rglob("ansible-apply*.service"),
+            *roles_dir.rglob("update-bunny-ips.service"),
         }
     )
     return units
 
 
 class TestAnsibleSystemdUnits(unittest.TestCase):
-    """Policy checks for ansible-pull and ansible-apply service units."""
+    """Policy checks for flock-serialized service and timer units."""
 
     def test_ansible_service_units_enforce_flock_and_timeout(self) -> None:
-        units = _discover_ansible_service_units(REPO_ROOT)
+        units = _discover_locked_service_units(REPO_ROOT)
         self.assertGreaterEqual(
             len(units),
-            2,
-            msg="Expected ansible-pull and ansible-apply service units",
+            3,
+            msg=(
+                "Expected ansible-pull, ansible-apply, and "
+                "update-bunny-ips service units"
+            ),
         )
         for unit in units:
             with self.subTest(unit=unit.name):
                 self.assertEqual(_validate_ansible_service_unit(unit), [])
+
+    def test_bunny_updater_service_allows_lock_writes_under_protect_system(
+        self,
+    ) -> None:
+        unit = (
+            REPO_ROOT / "roles/bunny_cdn/files/update-bunny-ips.service"
+        )
+        sections = _parse_systemd_unit(unit)
+        service = sections.get("Service", [])
+        rw_paths = [
+            token
+            for key, val in service
+            if key == "ReadWritePaths"
+            for token in val.split()
+        ]
+        self.assertIn(
+            "/run",
+            rw_paths,
+            msg=(
+                f"{unit.name}: ReadWritePaths= must include /run for "
+                "/run/ansible-local.lock under ProtectSystem=strict"
+            ),
+        )
+        self.assertIn(
+            "/etc/nginx/conf.d",
+            rw_paths,
+            msg=f"{unit.name}: ReadWritePaths= must include /etc/nginx/conf.d",
+        )
+
+    def test_bunny_updater_timer_declares_randomized_delay(self) -> None:
+        unit = REPO_ROOT / "roles/bunny_cdn/files/update-bunny-ips.timer"
+        sections = _parse_systemd_unit(unit)
+        timer = sections.get("Timer", [])
+        delays = [val for key, val in timer if key == "RandomizedDelaySec"]
+        self.assertEqual(
+            delays,
+            ["1h"],
+            msg=f"{unit.name}: expected RandomizedDelaySec=1h, got {delays!r}",
+        )
 
     def test_validator_rejects_missing_timeout_and_flock(self) -> None:
         with tempfile.TemporaryDirectory() as tmp_str:
