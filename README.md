@@ -1,6 +1,6 @@
 # solid-octo-couscous
 
-Ansible playbook to provision a Gentoo Linux `gcm-control` server directly behind NGINX HTTPS.
+Ansible playbook to provision a Gentoo Linux `gcm-control` server behind NGINX HTTPS and Bunny CDN.
 
 ## Prerequisites
 

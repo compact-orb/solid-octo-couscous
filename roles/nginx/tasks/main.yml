@@ -124,6 +124,10 @@
     enabled: true
     state: "{{ 'started' if systemd_is_booted else omit }}"
 
+# roles/gcm_control registers _nginx_gcm_group when adding the nginx user to
+# the gcm-control group. Defer a full Restart nginx (rather than Reload nginx)
+# via this changed_when shim so NGINX worker processes pick up the new
+# supplementary group membership once nginx role handlers flush.
 - name: Schedule nginx restart after gcm-control group membership change  # noqa: no-handler
   ansible.builtin.debug:
     msg: Scheduling nginx restart to apply gcm-control group membership.

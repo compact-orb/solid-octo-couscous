@@ -20,6 +20,8 @@ ProtectKernelLogs=yes
 ProtectKernelModules=yes
 ProtectKernelTunables=yes
 ProtectSystem=strict
+# update-bunny-ips.sh runs `nginx -t`, which checks NGINX log and temp
+# directories; leading '-' prefixes mark them optional if absent on the host.
 ReadWritePaths=/etc/nginx/conf.d -/var/log/nginx -/var/tmp/nginx
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 RestrictNamespaces=yes
