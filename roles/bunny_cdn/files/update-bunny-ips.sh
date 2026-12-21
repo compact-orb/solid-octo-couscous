@@ -55,6 +55,15 @@ cleanup() {
 }
 trap cleanup EXIT
 
+rollback_target() {
+    if [[ -n "${bak}" ]]; then
+        mv --force -- "${bak}" "${out}"
+        bak=""
+    else
+        rm --force -- "${out}"
+    fi
+}
+
 url_v4="https://bunnycdn.com/api/system/edgeserverlist/plain"
 url_v6="https://bunnycdn.com/api/system/edgeserverlist/ipv6/plain"
 max_bytes=1048576
@@ -176,12 +185,7 @@ tmp=""
 if command -v nginx >/dev/null 2>&1; then
     nginx_test_out=""
     if ! nginx_test_out="$(nginx -t 2>&1)"; then
-        if [[ -n "${bak}" ]]; then
-            mv --force -- "${bak}" "${out}"
-            bak=""
-        else
-            rm --force -- "${out}"
-        fi
+        rollback_target
         if [[ -n "${nginx_test_out}" ]]; then
             printf '%s\n' "${nginx_test_out}" >&2
         fi
@@ -190,7 +194,16 @@ if command -v nginx >/dev/null 2>&1; then
     fi
     if command -v systemctl >/dev/null 2>&1 &&
         systemctl is-active --quiet nginx.service; then
-        systemctl reload nginx.service
+        reload_out=""
+        if ! reload_out="$(systemctl reload nginx.service 2>&1)"; then
+            rollback_target
+            if [[ -n "${reload_out}" ]]; then
+                printf '%s\n' "${reload_out}" >&2
+            fi
+            printf 'ERROR: systemctl reload nginx.service failed with updated %s\n' \
+                "${out}" >&2
+            exit 1
+        fi
     fi
 fi
 
