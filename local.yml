@@ -11,6 +11,7 @@
     - name: Load solid-octo-couscous secrets if present
       ansible.builtin.include_vars:
         file: /etc/ansible/secrets.d/solid-octo-couscous.yml
+      no_log: true
       failed_when: false
 
     - name: Check if systemd is running  # noqa: command-instead-of-module
