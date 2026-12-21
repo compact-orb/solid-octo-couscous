@@ -116,6 +116,41 @@ class TestCiWorkflow(unittest.TestCase):
                     )
         self.assertGreater(apt_steps, 0)
 
+    def test_ci_checks_shared_ansible_pull_parity(self) -> None:
+        workflow = _load_ci_workflow()
+        jobs = workflow.get("jobs")
+        self.assertIsInstance(jobs, dict)
+        assert isinstance(jobs, dict)
+
+        ci_job = jobs.get("ci")
+        self.assertIsInstance(ci_job, dict)
+        assert isinstance(ci_job, dict)
+        steps = ci_job.get("steps")
+        self.assertIsInstance(steps, list)
+        assert isinstance(steps, list)
+
+        parity_steps = [
+            step.get("run", "")
+            for step in steps
+            if isinstance(step, dict)
+            and isinstance(step.get("run"), str)
+            and "compact-orb/potential-memory" in step.get("run", "")
+        ]
+        self.assertEqual(
+            len(parity_steps),
+            1,
+            msg="Expected a parity check step fetching potential-memory",
+        )
+        run_cmd = parity_steps[0]
+        self.assertIn("diff -u", run_cmd)
+        for shared_file in (
+            "repo.asc",
+            "github.asc",
+            "ansible-pull-check.sh",
+            "verified-ansible-pull",
+        ):
+            self.assertIn(shared_file, run_cmd)
+
 
 if __name__ == "__main__":
     unittest.main()

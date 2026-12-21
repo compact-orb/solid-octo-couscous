@@ -51,3 +51,28 @@ jobs:
         run: |
           PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover
           bash tests/test-update-bunny-ips.sh
+
+      - name: Check Shared ansible-pull Parity
+        run: |
+          tmp_dir="$(mktemp --directory)"
+          trap 'rm --force --recursive -- "${tmp_dir}"' EXIT
+          GIT_TERMINAL_PROMPT=0 git clone \
+            --branch=main \
+            --depth=1 \
+            --single-branch \
+            https://github.com/compact-orb/potential-memory.git \
+            "${tmp_dir}/potential-memory"
+          failed=0
+          for file in \
+            repo.asc \
+            github.asc \
+            ansible-pull-check.sh \
+            verified-ansible-pull; do
+            if ! diff -u \
+              "roles/ansible_pull/files/${file}" \
+              "${tmp_dir}/potential-memory/roles/ansible_pull/files/${file}"; \
+            then
+              failed=1
+            fi
+          done
+          exit "${failed}"
