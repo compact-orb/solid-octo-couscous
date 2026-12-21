@@ -1,3 +1,6 @@
+[Unit]
+Description=Hourly pull and apply of solid-octo-couscous Ansible playbook
+
 [Timer]
 OnBootSec=10min
 OnUnitActiveSec=1h
