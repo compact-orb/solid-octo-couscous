@@ -562,7 +562,8 @@ class TestVerifiedAnsiblePull(unittest.TestCase):
             ("parent_playbook", ["--playbook=../local.yml"], 2),
             ("empty_gh_key", ["--github-key-file="], 2),
             ("hyphen_gh_key", ["--github-key-file=-bad"], 2),
-            ("empty_key_file", ["--key-file="], 1),
+            ("empty_key_file", ["--key-file="], 2),
+            ("hyphen_key_file", ["--key-file=-bad"], 2),
             ("missing_key_file", [f"--key-file={self.tmp}/missing.asc"], 1),
         ]
         for label, extra_args, expected_rc in cases:

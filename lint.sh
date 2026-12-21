@@ -103,6 +103,8 @@ check_ansible() {
         local.yml \
         vars/main.yml \
         roles/
+    # Prepend dirname(ansible-lint) to PATH when a sibling ansible-playbook
+    # exists so both tools run from the same installation prefix.
     local ansible_lint_bin ansible_lint_dir ansible_path="${PATH}"
     if ansible_lint_bin="$(command -v ansible-lint)" &&
         [[ "${ansible_lint_bin}" == /* ]]; then
@@ -122,9 +124,36 @@ run_unit_tests() {
     bash tests/test-update-bunny-ips.sh
 }
 
+usage() {
+    cat << 'EOF'
+Usage: lint.sh [options]
+
+Run offline lint, syntax, and unit test checks for solid-octo-couscous.
+
+Options:
+  --help, -h    Show this help message and exit
+  --lint-only   Run only lint and syntax checks (skip unit tests)
+  --tests-only  Run only unit and regression tests (skip lint and syntax checks)
+
+Exit codes:
+  0  All selected checks passed
+  1  One or more checks failed or required tools are missing
+  2  Invalid command-line arguments
+EOF
+}
+
 mode="all"
 case "${1:-}" in
     "")
+        ;;
+    -h|--help)
+        shift
+        if [[ $# -ne 0 ]]; then
+            usage >&2
+            exit 2
+        fi
+        usage
+        exit 0
         ;;
     --lint-only)
         mode="lint"
@@ -135,12 +164,12 @@ case "${1:-}" in
         shift
         ;;
     *)
-        echo "Usage: $0 [--lint-only|--tests-only]" >&2
+        usage >&2
         exit 2
         ;;
 esac
 if [[ $# -ne 0 ]]; then
-    echo "Usage: $0 [--lint-only|--tests-only]" >&2
+    usage >&2
     exit 2
 fi
 

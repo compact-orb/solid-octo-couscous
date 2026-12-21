@@ -222,6 +222,76 @@ assert_rejects() {
     printf 'PASS (rejected): %s\n' "${name}"
 }
 
+# 0. CLI flags (-h, --help, unknown/extra args) exit before touching files or invoking curl
+cli_bin="${run_dir}/cli_bin"
+cli_tmp="${run_dir}/cli_tmp"
+cli_out="${run_dir}/conf.d/cli_untouched.conf"
+curl_called_marker="${run_dir}/cli_curl_called"
+mkdir --parents -- "${cli_bin}" "${cli_tmp}"
+cat >"${cli_bin}/curl" <<EOF
+#!/usr/bin/env bash
+printf 'curl invoked with: %s\n' "\$*" >"${curl_called_marker}"
+exit 99
+EOF
+chmod 0755 -- "${cli_bin}/curl"
+
+for help_flag in -h --help; do
+    stdout_file="${run_dir}/cli_help.stdout"
+    stderr_file="${run_dir}/cli_help.stderr"
+    rc=0
+    PATH="${cli_bin}:${PATH}" TMPDIR="${cli_tmp}" BUNNY_IPS_OUT="${cli_out}" \
+        bash "${script_under_test}" "${help_flag}" \
+        >"${stdout_file}" 2>"${stderr_file}" || rc=$?
+    if (( rc != 0 )); then
+        printf 'FAIL: Expected exit 0 for %s, got %d\n' "${help_flag}" "${rc}" >&2
+        exit 1
+    fi
+    if [[ -s "${stderr_file}" ]]; then
+        printf 'FAIL: Expected empty stderr for %s, got:\n' "${help_flag}" >&2
+        cat "${stderr_file}" >&2
+        exit 1
+    fi
+    grep --fixed-strings --quiet 'Usage: update-bunny-ips.sh' "${stdout_file}"
+    if [[ -e "${curl_called_marker}" || -e "${cli_out}" ]]; then
+        printf 'FAIL: %s invoked curl or touched target file\n' "${help_flag}" >&2
+        exit 1
+    fi
+    if [[ -n "$(ls -A "${cli_tmp}")" ]]; then
+        printf 'FAIL: %s created temporary files\n' "${help_flag}" >&2
+        exit 1
+    fi
+done
+printf 'PASS (cli help): -h and --help print usage to stdout, exit 0, and skip curl\n'
+
+for bad_case in "--bogus" "extra-arg" "--help|--extra"; do
+    stdout_file="${run_dir}/cli_bad.stdout"
+    stderr_file="${run_dir}/cli_bad.stderr"
+    IFS='|' read -r -a bad_args <<<"${bad_case}"
+    rc=0
+    PATH="${cli_bin}:${PATH}" TMPDIR="${cli_tmp}" BUNNY_IPS_OUT="${cli_out}" \
+        bash "${script_under_test}" "${bad_args[@]}" \
+        >"${stdout_file}" 2>"${stderr_file}" || rc=$?
+    if (( rc != 2 )); then
+        printf 'FAIL: Expected exit 2 for %s, got %d\n' "${bad_case}" "${rc}" >&2
+        exit 1
+    fi
+    if [[ -s "${stdout_file}" ]]; then
+        printf 'FAIL: Expected empty stdout for %s, got:\n' "${bad_case}" >&2
+        cat "${stdout_file}" >&2
+        exit 1
+    fi
+    grep --fixed-strings --quiet 'Usage: update-bunny-ips.sh' "${stderr_file}"
+    if [[ -e "${curl_called_marker}" || -e "${cli_out}" ]]; then
+        printf 'FAIL: %s invoked curl or touched target file\n' "${bad_case}" >&2
+        exit 1
+    fi
+    if [[ -n "$(ls -A "${cli_tmp}")" ]]; then
+        printf 'FAIL: %s created temporary files\n' "${bad_case}" >&2
+        exit 1
+    fi
+done
+printf 'PASS (cli invalid): invalid flags exit 2 on stderr and skip curl\n'
+
 # 1. Reject 0.0.0.0/0 and ::/0 before any bunny_ips.conf exists
 assert_rejects "wildcard 0.0.0.0/0 and ::/0" "0.0.0.0/0\n" "::/0\n"
 

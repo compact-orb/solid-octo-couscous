@@ -2,6 +2,42 @@
 set -euo pipefail
 IFS=$'\n\t'
 
+usage() {
+    cat << 'EOF'
+Usage: update-bunny-ips.sh [--help|-h]
+
+Fetch Bunny CDN IPv4 and IPv6 edge IP lists, validate them, and update
+/etc/nginx/conf.d/bunny_ips.conf (or $BUNNY_IPS_OUT).
+
+Options:
+  --help, -h  Show this help message and exit
+
+Exit codes:
+  0  Allowlist updated or already up to date (or --help displayed)
+  1  Fetch, validation, NGINX test, or reload failed
+  2  Invalid command-line arguments
+EOF
+}
+
+if (( $# > 0 )); then
+    case "${1}" in
+        -h|--help)
+            if (( $# > 1 )); then
+                printf 'ERROR: Unexpected argument: %s\n' "${2}" >&2
+                usage >&2
+                exit 2
+            fi
+            usage
+            exit 0
+            ;;
+        *)
+            printf 'ERROR: Unknown argument: %s\n' "${1}" >&2
+            usage >&2
+            exit 2
+            ;;
+    esac
+fi
+
 out="${BUNNY_IPS_OUT:-/etc/nginx/conf.d/bunny_ips.conf}"
 out_dir="$(dirname -- "${out}")"
 tmp=""
