@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Unit validation tests for ansible-pull and ansible-apply systemd units."""
+"""Systemd unit validation tests for roles/ services, timers, and paths.
+
+Covers flock serialization and timeouts for ansible-pull, ansible-apply,
+and update-bunny-ips, plus general formatting checks across all systemd
+units under roles/.
+"""
 
 from __future__ import annotations
 
