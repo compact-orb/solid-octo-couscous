@@ -1,5 +1,6 @@
 [Unit]
 After=network-online.target
+Description=Update Bunny CDN edge IP allowlist for NGINX
 Wants=network-online.target
 
 [Service]

@@ -1,3 +1,6 @@
+[Unit]
+Description=Daily Bunny CDN edge IP allowlist update
+
 [Timer]
 OnCalendar=daily
 Persistent=true

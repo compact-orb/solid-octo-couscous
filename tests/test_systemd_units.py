@@ -132,6 +132,50 @@ class TestAnsibleSystemdUnits(unittest.TestCase):
             msg=f"Expected ExecStart flock error, got {errors!r}",
         )
 
+    def test_all_systemd_units_have_description_sorted_keys_and_newline(
+        self,
+    ) -> None:
+        roles_dir = REPO_ROOT / "roles"
+        units = sorted(
+            {
+                *roles_dir.rglob("*.service"),
+                *roles_dir.rglob("*.timer"),
+                *roles_dir.rglob("*.path"),
+            }
+        )
+        self.assertGreaterEqual(len(units), 6)
+        for unit in units:
+            with self.subTest(unit=unit.name):
+                content = unit.read_text(encoding="utf-8")
+                self.assertTrue(
+                    content.endswith("\n") and not content.endswith("\n\n"),
+                    msg=f"{unit.name}: must end with a single trailing newline",
+                )
+                sections = _parse_systemd_unit(unit)
+                for section, entries in sections.items():
+                    keys = [key for key, _ in entries]
+                    self.assertEqual(
+                        keys,
+                        sorted(keys),
+                        msg=(
+                            f"{unit.name}: [{section}] keys are not in "
+                            "alphabetical order"
+                        ),
+                    )
+                unit_entries = sections.get("Unit", [])
+                descriptions = [
+                    val for key, val in unit_entries if key == "Description"
+                ]
+                self.assertEqual(
+                    len(descriptions),
+                    1,
+                    msg=f"{unit.name}: must declare exactly one Description=",
+                )
+                self.assertTrue(
+                    descriptions[0],
+                    msg=f"{unit.name}: Description= must be non-empty",
+                )
+
 
 if __name__ == "__main__":
     unittest.main()

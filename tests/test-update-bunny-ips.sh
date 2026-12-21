@@ -169,6 +169,8 @@ chmod 0755 -- "${run_dir}/bin/curl"
 cat >"${run_dir}/bin/nginx" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
+printf 'nginx: the configuration file /etc/nginx/nginx.conf syntax is ok\n' >&2
+printf 'nginx: configuration file /etc/nginx/nginx.conf test is successful\n' >&2
 exit 0
 EOF
 chmod 0755 -- "${run_dir}/bin/nginx"
@@ -226,9 +228,15 @@ assert_rejects "wildcard 0.0.0.0/0 and ::/0" "0.0.0.0/0\n" "::/0\n"
 # 2. Accept valid public IPv4 and IPv6 hosts and bounded CIDRs (including CRLF and no trailing newline on v4)
 printf '185.93.2.1\r\n185.93.2.0/24' >"${run_dir}/www/v4.txt"
 printf '2a02:6ea0:c000::1\r\n2a02:6ea0:c001::/48\n' >"${run_dir}/www/v6.txt"
-output="$(run_updater)"
+stderr_file="${run_dir}/nginx_ok.stderr"
+output="$(run_updater 2>"${stderr_file}")"
 if [[ "${output}" != "Updated ${out_file}" ]]; then
     printf 'FAIL: Expected Updated message, got: %s\n' "${output}" >&2
+    exit 1
+fi
+if [[ -s "${stderr_file}" ]]; then
+    printf 'FAIL: Expected empty stderr on successful update, got:\n' >&2
+    cat "${stderr_file}" >&2
     exit 1
 fi
 grep --fixed-strings --quiet 'set_real_ip_from 185.93.2.1;' "${out_file}"
@@ -312,7 +320,7 @@ if [[ -e "${first_run_out}" ]]; then
     exit 1
 fi
 grep --fixed-strings --quiet 'nginx: [emerg] synthetic test syntax failure' "${stderr_file}"
-grep --fixed-strings --quiet 'ERROR: nginx -t failed with updated bunny_ips.conf' "${stderr_file}"
+grep --fixed-strings --quiet "ERROR: nginx -t failed with updated ${first_run_out}" "${stderr_file}"
 if compgen -G "${run_dir}/conf.d/.bunny_ips.*" >/dev/null; then
     printf 'FAIL: Leftover temporary files found after first-run nginx -t failure\n' >&2
     exit 1
@@ -334,6 +342,7 @@ if [[ "${before_hash}" != "${after_hash}" ]]; then
     exit 1
 fi
 grep --fixed-strings --quiet 'nginx: [emerg] synthetic test syntax failure' "${stderr_file}"
+grep --fixed-strings --quiet "ERROR: nginx -t failed with updated ${out_file}" "${stderr_file}"
 if compgen -G "${run_dir}/conf.d/.bunny_ips.*" >/dev/null; then
     printf 'FAIL: Leftover temporary files found after existing-file nginx -t failure\n' >&2
     exit 1
@@ -369,5 +378,25 @@ if run_updater >/dev/null 2>"${stderr_file}"; then
 fi
 grep --fixed-strings --quiet 'Job for nginx.service failed.' "${stderr_file}"
 printf 'PASS (reload failure): propagated systemctl reload nginx.service failure\n'
+
+# 9. curl HTTP failure surfaces diagnostic stderr via --show-error and preserves existing target
+rm --force -- "${run_dir}/www/v4.txt"
+before_hash="$(sha256sum -- "${out_file}")"
+stderr_file="${run_dir}/curl_fail.stderr"
+if run_updater >/dev/null 2>"${stderr_file}"; then
+    printf 'FAIL: Expected non-zero exit on curl HTTP 404 failure\n' >&2
+    exit 1
+fi
+after_hash="$(sha256sum -- "${out_file}")"
+if [[ "${before_hash}" != "${after_hash}" ]]; then
+    printf 'FAIL: Existing bunny_ips.conf was modified on curl failure\n' >&2
+    exit 1
+fi
+if [[ ! -s "${stderr_file}" ]]; then
+    printf 'FAIL: Expected curl --show-error diagnostic on stderr\n' >&2
+    exit 1
+fi
+grep --fixed-strings --quiet 'curl:' "${stderr_file}"
+printf 'PASS (curl failure): surfaced curl stderr diagnostic and preserved target\n'
 
 printf 'All update-bunny-ips.sh regression tests passed.\n'
