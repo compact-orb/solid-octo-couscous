@@ -8,11 +8,16 @@
     - vars/main.yml
 
   pre_tasks:
+    - name: Check if solid-octo-couscous secrets file exists
+      ansible.builtin.stat:
+        path: /etc/ansible/secrets.d/solid-octo-couscous.yml
+      register: _secrets_file
+
     - name: Load solid-octo-couscous secrets if present
       ansible.builtin.include_vars:
         file: /etc/ansible/secrets.d/solid-octo-couscous.yml
+      when: _secrets_file.stat.exists
       no_log: true
-      failed_when: false
 
     - name: Check if systemd is running  # noqa: command-instead-of-module
       ansible.builtin.command:
