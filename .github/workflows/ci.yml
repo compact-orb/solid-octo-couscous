@@ -56,12 +56,29 @@ jobs:
         run: |
           tmp_dir="$(mktemp --directory)"
           trap 'rm --force --recursive -- "${tmp_dir}"' EXIT
-          GIT_TERMINAL_PROMPT=0 git clone \
-            --branch=main \
-            --depth=1 \
-            --single-branch \
-            https://github.com/compact-orb/potential-memory.git \
-            "${tmp_dir}/potential-memory"
+          clone_dir="${tmp_dir}/potential-memory"
+          cloned=0
+          for attempt in 1 2 3; do
+            rm --force --recursive -- "${clone_dir}"
+            if timeout --kill-after=10s 60s env GIT_TERMINAL_PROMPT=0 git clone \
+              -c http.lowSpeedLimit=1000 \
+              -c http.lowSpeedTime=30 \
+              --branch=main \
+              --depth=1 \
+              --single-branch \
+              https://github.com/compact-orb/potential-memory.git \
+              "${clone_dir}"; then
+              cloned=1
+              break
+            fi
+            if [[ "${attempt}" -lt 3 ]]; then
+              sleep $((attempt * 5))
+            fi
+          done
+          if [[ "${cloned}" -ne 1 ]]; then
+            echo "::error::Failed to clone compact-orb/potential-memory after 3 attempts"
+            exit 1
+          fi
           failed=0
           for file in \
             repo.asc \
@@ -70,7 +87,7 @@ jobs:
             verified-ansible-pull; do
             if ! diff -u \
               "roles/ansible_pull/files/${file}" \
-              "${tmp_dir}/potential-memory/roles/ansible_pull/files/${file}"; \
+              "${clone_dir}/roles/ansible_pull/files/${file}"; \
             then
               failed=1
             fi
@@ -79,18 +96,39 @@ jobs:
 
       - name: Check Shared probable-doodle Parity
         run: |
-          tmp_dir="$(mktemp --directory)"
-          trap 'rm --force --recursive -- "${tmp_dir}"' EXIT
-          GIT_TERMINAL_PROMPT=0 git clone \
-            --branch=main \
-            --depth=1 \
-            --single-branch \
-            https://github.com/compact-orb/probable-doodle.git \
-            "${tmp_dir}/probable-doodle"
           # Phase 1 (warn-only): print unified diffs and emit GitHub warning
           # annotations without failing unrelated PRs until probable-doodle
           # merges the shared file sync. Set STRICT_PARITY=1 to block merges.
           STRICT_PARITY=0
+          tmp_dir="$(mktemp --directory)"
+          trap 'rm --force --recursive -- "${tmp_dir}"' EXIT
+          clone_dir="${tmp_dir}/probable-doodle"
+          cloned=0
+          for attempt in 1 2 3; do
+            rm --force --recursive -- "${clone_dir}"
+            if timeout --kill-after=10s 60s env GIT_TERMINAL_PROMPT=0 git clone \
+              -c http.lowSpeedLimit=1000 \
+              -c http.lowSpeedTime=30 \
+              --branch=main \
+              --depth=1 \
+              --single-branch \
+              https://github.com/compact-orb/probable-doodle.git \
+              "${clone_dir}"; then
+              cloned=1
+              break
+            fi
+            if [[ "${attempt}" -lt 3 ]]; then
+              sleep $((attempt * 5))
+            fi
+          done
+          if [[ "${cloned}" -ne 1 ]]; then
+            if [[ "${STRICT_PARITY}" -eq 1 ]]; then
+              echo "::error::Failed to clone compact-orb/probable-doodle after 3 attempts"
+              exit 1
+            fi
+            echo "::warning::Failed to clone compact-orb/probable-doodle after 3 attempts (warn-only mode)"
+            exit 0
+          fi
           drifted=0
           for file in \
             roles/bunny_cdn/files/bunny_ips.conf \
@@ -103,7 +141,7 @@ jobs:
             roles/nginx/templates/vhost.conf; do
             if ! diff -u \
               "${file}" \
-              "${tmp_dir}/probable-doodle/${file}"; then
+              "${clone_dir}/${file}"; then
               if [[ "${STRICT_PARITY}" -eq 1 ]]; then
                 echo "::error file=${file}::${file} differs from compact-orb/probable-doodle"
               else
