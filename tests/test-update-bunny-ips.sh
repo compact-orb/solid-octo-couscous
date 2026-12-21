@@ -441,7 +441,7 @@ if compgen -G "${run_dir}/conf.d/.bunny_ips.*" >/dev/null; then
 fi
 printf 'PASS (existing rollback): restored target and preserved nginx -t stderr\n'
 
-# 8. systemctl reload nginx.service failure propagates non-zero exit and stderr
+# 8. systemctl reload nginx.service failure rolls back target, preserves stderr, cleans temp files, and recovers on retry
 cat >"${run_dir}/bin/nginx" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -463,13 +463,94 @@ exit 1
 EOF
 chmod 0755 -- "${run_dir}/bin/systemctl"
 
-stderr_file="${run_dir}/systemctl_reload.stderr"
-if run_updater >/dev/null 2>"${stderr_file}"; then
-    printf 'FAIL: Expected non-zero exit when systemctl reload nginx.service fails\n' >&2
+# 8a. Existing-file reload failure restores previous file and exits 1
+before_hash="$(sha256sum -- "${out_file}")"
+stderr_file="${run_dir}/systemctl_reload_existing.stderr"
+rc=0
+run_updater >/dev/null 2>"${stderr_file}" || rc=$?
+if (( rc != 1 )); then
+    printf 'FAIL: Expected exit 1 when systemctl reload nginx.service fails on existing file, got %d\n' \
+        "${rc}" >&2
+    exit 1
+fi
+after_hash="$(sha256sum -- "${out_file}")"
+if [[ "${before_hash}" != "${after_hash}" ]]; then
+    printf 'FAIL: Existing bunny_ips.conf was not restored after systemctl reload failure\n' >&2
     exit 1
 fi
 grep --fixed-strings --quiet 'Job for nginx.service failed.' "${stderr_file}"
-printf 'PASS (reload failure): propagated systemctl reload nginx.service failure\n'
+grep --fixed-strings --quiet "ERROR: systemctl reload nginx.service failed with updated ${out_file}" \
+    "${stderr_file}"
+if compgen -G "${run_dir}/conf.d/.bunny_ips.*" >/dev/null; then
+    printf 'FAIL: Leftover temporary files found after existing-file reload failure\n' >&2
+    exit 1
+fi
+printf 'PASS (reload failure existing rollback): restored target and preserved systemctl stderr\n'
+
+# 8b. First-run reload failure removes newly created target and exits 1
+first_run_reload_out="${run_dir}/conf.d/bunny_ips_first_run_reload.conf"
+stderr_file="${run_dir}/systemctl_reload_first_run.stderr"
+rc=0
+PATH="${run_dir}/bin:${PATH}" BUNNY_IPS_OUT="${first_run_reload_out}" \
+    bash "${script_under_test}" >/dev/null 2>"${stderr_file}" || rc=$?
+if (( rc != 1 )); then
+    printf 'FAIL: Expected exit 1 when systemctl reload nginx.service fails on first run, got %d\n' \
+        "${rc}" >&2
+    exit 1
+fi
+if [[ -e "${first_run_reload_out}" ]]; then
+    printf 'FAIL: Newly created target file was not removed after first-run reload failure\n' >&2
+    exit 1
+fi
+grep --fixed-strings --quiet 'Job for nginx.service failed.' "${stderr_file}"
+grep --fixed-strings --quiet \
+    "ERROR: systemctl reload nginx.service failed with updated ${first_run_reload_out}" \
+    "${stderr_file}"
+if compgen -G "${run_dir}/conf.d/.bunny_ips.*" >/dev/null; then
+    printf 'FAIL: Leftover temporary files found after first-run reload failure\n' >&2
+    exit 1
+fi
+printf 'PASS (reload failure first-run rollback): removed target and preserved systemctl stderr\n'
+
+# 8c. Follow-up healthy run with the same IP feed reloads NGINX and updates bunny_ips.conf
+reload_log="${run_dir}/systemctl_reload.log"
+cat >"${run_dir}/bin/systemctl" <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ "\${1:-}" == "is-active" ]]; then
+    exit 0
+fi
+if [[ "\${1:-}" == "reload" && "\${2:-}" == "nginx.service" ]]; then
+    printf '%s %s\n' "\${1}" "\${2}" >>"${reload_log}"
+    exit 0
+fi
+exit 1
+EOF
+chmod 0755 -- "${run_dir}/bin/systemctl"
+
+stderr_file="${run_dir}/systemctl_reload_recovery.stderr"
+output="$(run_updater 2>"${stderr_file}")"
+if [[ "${output}" != "Updated ${out_file}" ]]; then
+    printf 'FAIL: Expected Updated message on post-rollback retry, got: %s\n' "${output}" >&2
+    exit 1
+fi
+if [[ -s "${stderr_file}" ]]; then
+    printf 'FAIL: Expected empty stderr on post-rollback retry, got:\n' >&2
+    cat "${stderr_file}" >&2
+    exit 1
+fi
+if [[ ! -s "${reload_log}" ]] ||
+    ! grep --fixed-strings --quiet 'reload nginx.service' "${reload_log}"; then
+    printf 'FAIL: Expected systemctl reload nginx.service to be invoked on retry\n' >&2
+    exit 1
+fi
+grep --fixed-strings --quiet 'set_real_ip_from 185.93.2.99;' "${out_file}"
+grep --fixed-strings --quiet 'set_real_ip_from 2a02:6ea0:c000::99;' "${out_file}"
+if compgen -G "${run_dir}/conf.d/.bunny_ips.*" >/dev/null; then
+    printf 'FAIL: Leftover temporary files found after post-rollback retry\n' >&2
+    exit 1
+fi
+printf 'PASS (reload recovery): subsequent healthy run reloaded NGINX and updated target\n'
 
 # 9. curl HTTP failure surfaces diagnostic stderr via --show-error and preserves existing target
 rm --force -- "${run_dir}/www/v4.txt"
