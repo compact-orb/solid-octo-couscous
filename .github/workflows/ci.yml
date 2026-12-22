@@ -57,25 +57,10 @@ jobs:
           tmp_dir="$(mktemp --directory)"
           trap 'rm --force --recursive -- "${tmp_dir}"' EXIT
           clone_dir="${tmp_dir}/potential-memory"
-          cloned=0
-          for attempt in 1 2 3; do
-            rm --force --recursive -- "${clone_dir}"
-            if timeout --kill-after=10s 60s env GIT_TERMINAL_PROMPT=0 git clone \
-              -c http.lowSpeedLimit=1000 \
-              -c http.lowSpeedTime=30 \
-              --branch=main \
-              --depth=1 \
-              --single-branch \
-              https://github.com/compact-orb/potential-memory.git \
-              "${clone_dir}"; then
-              cloned=1
-              break
-            fi
-            if [[ "${attempt}" -lt 3 ]]; then
-              sleep $((attempt * 5))
-            fi
-          done
-          if [[ "${cloned}" -ne 1 ]]; then
+          if ! .github/scripts/clone-with-retry.sh \
+            https://github.com/compact-orb/potential-memory.git \
+            "${clone_dir}" \
+            main; then
             echo "::error::Failed to clone compact-orb/potential-memory after 3 attempts"
             exit 1
           fi
@@ -103,25 +88,10 @@ jobs:
           tmp_dir="$(mktemp --directory)"
           trap 'rm --force --recursive -- "${tmp_dir}"' EXIT
           clone_dir="${tmp_dir}/probable-doodle"
-          cloned=0
-          for attempt in 1 2 3; do
-            rm --force --recursive -- "${clone_dir}"
-            if timeout --kill-after=10s 60s env GIT_TERMINAL_PROMPT=0 git clone \
-              -c http.lowSpeedLimit=1000 \
-              -c http.lowSpeedTime=30 \
-              --branch=main \
-              --depth=1 \
-              --single-branch \
-              https://github.com/compact-orb/probable-doodle.git \
-              "${clone_dir}"; then
-              cloned=1
-              break
-            fi
-            if [[ "${attempt}" -lt 3 ]]; then
-              sleep $((attempt * 5))
-            fi
-          done
-          if [[ "${cloned}" -ne 1 ]]; then
+          if ! .github/scripts/clone-with-retry.sh \
+            https://github.com/compact-orb/probable-doodle.git \
+            "${clone_dir}" \
+            main; then
             if [[ "${STRICT_PARITY}" -eq 1 ]]; then
               echo "::error::Failed to clone compact-orb/probable-doodle after 3 attempts"
               exit 1
@@ -129,31 +99,18 @@ jobs:
             echo "::warning::Failed to clone compact-orb/probable-doodle after 3 attempts (warn-only mode)"
             exit 0
           fi
-          drifted=0
-          for file in \
-            roles/bunny_cdn/files/bunny_ips.conf \
-            roles/bunny_cdn/files/update-bunny-ips.service \
-            roles/bunny_cdn/files/update-bunny-ips.sh \
-            roles/bunny_cdn/files/update-bunny-ips.timer \
-            roles/bunny_cdn/handlers/main.yml \
-            roles/bunny_cdn/tasks/main.yml \
-            roles/nginx/handlers/main.yml \
-            roles/nginx/templates/vhost.conf; do
-            if ! diff -u \
-              "${file}" \
-              "${clone_dir}/${file}"; then
-              if [[ "${STRICT_PARITY}" -eq 1 ]]; then
-                echo "::error file=${file}::${file} differs from compact-orb/probable-doodle"
-              else
-                echo "::warning file=${file}::${file} differs from compact-orb/probable-doodle"
-              fi
-              drifted=$((drifted + 1))
-            fi
-          done
-          if [[ "${drifted}" -ne 0 ]]; then
+          if [[ "${STRICT_PARITY}" -eq 1 ]]; then
+            annotation_level="error"
+          else
+            annotation_level="warning"
+          fi
+          if ! ./sync-probable-doodle.sh \
+            --check \
+            --github-annotations="${annotation_level}" \
+            --target "${clone_dir}"; then
             if [[ "${STRICT_PARITY}" -eq 1 ]]; then
-              echo "::error::${drifted} shared file(s) differ from compact-orb/probable-doodle"
+              echo "::error::Shared files differ from compact-orb/probable-doodle"
               exit 1
             fi
-            echo "::warning::${drifted} shared file(s) differ from compact-orb/probable-doodle (warn-only mode)"
+            echo "::warning::Shared files differ from compact-orb/probable-doodle (warn-only mode)"
           fi
