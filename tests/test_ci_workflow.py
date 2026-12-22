@@ -3,6 +3,10 @@
 
 from __future__ import annotations
 
+import os
+import stat
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -10,6 +14,7 @@ import yaml
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CI_WORKFLOW_PATH = REPO_ROOT / ".github" / "workflows" / "ci.yml"
+CLONE_HELPER_PATH = REPO_ROOT / ".github" / "scripts" / "clone-with-retry.sh"
 
 
 def _load_ci_workflow() -> dict[object, object]:
@@ -146,6 +151,10 @@ class TestCiWorkflow(unittest.TestCase):
             msg="Expected a parity check step fetching potential-memory",
         )
         run_cmd = parity_steps[0]
+        self.assertIn(".github/scripts/clone-with-retry.sh", run_cmd)
+        self.assertIn("mktemp --directory", run_cmd)
+        self.assertIn("trap 'rm --force --recursive -- \"${tmp_dir}\"' EXIT", run_cmd)
+        self.assertNotIn("git clone", run_cmd)
         self.assertIn("diff -u", run_cmd)
         for shared_file in (
             "repo.asc",
@@ -199,28 +208,230 @@ class TestCiWorkflow(unittest.TestCase):
         assert isinstance(run_cmd, str)
 
         for token in (
-            "GIT_TERMINAL_PROMPT=0 git clone",
-            "--branch=main",
-            "--depth=1",
-            "--single-branch",
-            "https://github.com/compact-orb/probable-doodle.git",
-            "diff -u",
-            "::warning file=${file}::",
             "STRICT_PARITY=0",
+            "mktemp --directory",
+            "trap 'rm --force --recursive -- \"${tmp_dir}\"' EXIT",
+            ".github/scripts/clone-with-retry.sh",
+            "https://github.com/compact-orb/probable-doodle.git",
+            "./sync-probable-doodle.sh",
+            "--check",
+            "--github-annotations=\"${annotation_level}\"",
+            "--target \"${clone_dir}\"",
+            'annotation_level="warning"',
+            'annotation_level="error"',
         ):
             self.assertIn(token, run_cmd)
 
-        for shared_file in (
-            "roles/bunny_cdn/files/bunny_ips.conf",
-            "roles/bunny_cdn/files/update-bunny-ips.service",
-            "roles/bunny_cdn/files/update-bunny-ips.sh",
-            "roles/bunny_cdn/files/update-bunny-ips.timer",
-            "roles/bunny_cdn/handlers/main.yml",
-            "roles/bunny_cdn/tasks/main.yml",
-            "roles/nginx/handlers/main.yml",
-            "roles/nginx/templates/vhost.conf",
-        ):
-            self.assertIn(shared_file, run_cmd)
+        self.assertNotIn("git clone", run_cmd)
+        self.assertNotIn("roles/bunny_cdn/", run_cmd)
+        self.assertNotIn("roles/nginx/", run_cmd)
+
+
+class TestCloneWithRetry(unittest.TestCase):
+    """Offline tests for .github/scripts/clone-with-retry.sh."""
+
+    def _run_helper(
+        self, *args: str, env: dict[str, str] | None = None
+    ) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [str(CLONE_HELPER_PATH), *args],
+            cwd=str(REPO_ROOT),
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def test_script_exists_and_is_executable(self) -> None:
+        self.assertTrue(CLONE_HELPER_PATH.is_file())
+        mode = stat.S_IMODE(CLONE_HELPER_PATH.stat().st_mode)
+        self.assertTrue(
+            mode & stat.S_IXUSR,
+            msg=".github/scripts/clone-with-retry.sh must be executable",
+        )
+
+    def test_help_and_invalid_arguments(self) -> None:
+        for flag in ("-h", "--help"):
+            result = self._run_helper(flag)
+            self.assertEqual(result.returncode, 0, msg=result.stderr)
+            self.assertIn("Usage: clone-with-retry.sh", result.stdout)
+            self.assertEqual(result.stderr, "")
+
+        bad_invocations = (
+            (),
+            ("https://example.invalid/repo.git",),
+            ("a", "b", "c", "d"),
+            ("", "/tmp/dest"),
+            ("https://example.invalid/repo.git", ""),
+            ("https://example.invalid/repo.git", "/tmp/dest", ""),
+        )
+        for args in bad_invocations:
+            with self.subTest(args=args):
+                result = self._run_helper(*args)
+                self.assertEqual(result.returncode, 2)
+                self.assertEqual(result.stdout, "")
+                self.assertIn("ERROR:", result.stderr)
+                self.assertIn("Usage: clone-with-retry.sh", result.stderr)
+
+    def test_clones_local_repository_on_first_attempt(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            source_repo = Path(tmp) / "source-repo"
+            source_repo.mkdir()
+            for git_args in (
+                ("init", "--initial-branch=main"),
+                ("config", "user.name", "Test User"),
+                ("config", "user.email", "test@example.com"),
+            ):
+                subprocess.run(
+                    ["git", "-C", str(source_repo), *git_args],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                )
+            (source_repo / "sentinel.txt").write_text(
+                "cloned-ok\n", encoding="utf-8"
+            )
+            subprocess.run(
+                ["git", "-C", str(source_repo), "add", "sentinel.txt"],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            subprocess.run(
+                ["git", "-C", str(source_repo), "commit", "-m", "Initial"],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+
+            dest_dir = Path(tmp) / "dest-clone"
+            result = self._run_helper(str(source_repo), str(dest_dir), "main")
+            self.assertEqual(result.returncode, 0, msg=result.stderr)
+            self.assertEqual(
+                (dest_dir / "sentinel.txt").read_text(encoding="utf-8"),
+                "cloned-ok\n",
+            )
+
+    def test_retries_transient_failures_with_cleanup_and_linear_backoff(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            fake_bin = tmp_path / "bin"
+            fake_bin.mkdir()
+            attempts_file = tmp_path / "attempts.txt"
+            sleep_log = tmp_path / "sleep.txt"
+            git_log = tmp_path / "git.txt"
+            dest_dir = tmp_path / "dest-clone"
+
+            fake_sleep = fake_bin / "sleep"
+            fake_sleep.write_text(
+                "#!/usr/bin/env bash\n"
+                f"printf '%s\\n' \"$*\" >> {sleep_log}\n",
+                encoding="utf-8",
+            )
+            fake_sleep.chmod(0o755)
+
+            fake_git = fake_bin / "git"
+            fake_git.write_text(
+                "#!/usr/bin/env bash\n"
+                "set -euo pipefail\n"
+                f"count=0\n"
+                f"if [[ -f {attempts_file} ]]; then count=$(cat {attempts_file}); fi\n"
+                "count=$((count + 1))\n"
+                f"printf '%s' \"${{count}}\" > {attempts_file}\n"
+                f"printf 'attempt=%s prompt=%s args=%s\\n' \"${{count}}\" \"${{GIT_TERMINAL_PROMPT:-unset}}\" \"$*\" >> {git_log}\n"
+                f"if [[ -e {dest_dir}/stale.tmp ]]; then\n"
+                "  echo 'stale directory was not cleaned before retry' >&2\n"
+                "  exit 99\n"
+                "fi\n"
+                f"mkdir -p {dest_dir}\n"
+                "if (( count < 3 )); then\n"
+                f"  printf 'partial' > {dest_dir}/stale.tmp\n"
+                "  exit 128\n"
+                "fi\n"
+                f"printf 'ok\\n' > {dest_dir}/cloned.txt\n"
+                "exit 0\n",
+                encoding="utf-8",
+            )
+            fake_git.chmod(0o755)
+
+            env = os.environ.copy()
+            env["PATH"] = f"{fake_bin}:{env.get('PATH', '')}"
+
+            result = self._run_helper(
+                "https://example.invalid/repo.git",
+                str(dest_dir),
+                "main",
+                env=env,
+            )
+            self.assertEqual(result.returncode, 0, msg=result.stderr)
+            self.assertEqual(attempts_file.read_text(encoding="utf-8"), "3")
+            self.assertEqual(
+                sleep_log.read_text(encoding="utf-8").splitlines(),
+                ["5", "10"],
+            )
+            self.assertEqual(
+                (dest_dir / "cloned.txt").read_text(encoding="utf-8"),
+                "ok\n",
+            )
+            git_lines = git_log.read_text(encoding="utf-8").splitlines()
+            self.assertEqual(len(git_lines), 3)
+            for line in git_lines:
+                self.assertIn("prompt=0", line)
+                self.assertIn("-c http.lowSpeedLimit=1000", line)
+                self.assertIn("-c http.lowSpeedTime=30", line)
+                self.assertIn("--branch=main", line)
+                self.assertIn("--depth=1", line)
+                self.assertIn("--single-branch", line)
+
+    def test_fails_after_three_attempts_with_linear_backoff(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            fake_bin = tmp_path / "bin"
+            fake_bin.mkdir()
+            attempts_file = tmp_path / "attempts.txt"
+            sleep_log = tmp_path / "sleep.txt"
+            dest_dir = tmp_path / "dest-clone"
+
+            fake_sleep = fake_bin / "sleep"
+            fake_sleep.write_text(
+                "#!/usr/bin/env bash\n"
+                f"printf '%s\\n' \"$*\" >> {sleep_log}\n",
+                encoding="utf-8",
+            )
+            fake_sleep.chmod(0o755)
+
+            fake_git = fake_bin / "git"
+            fake_git.write_text(
+                "#!/usr/bin/env bash\n"
+                "set -euo pipefail\n"
+                "count=0\n"
+                f"if [[ -f {attempts_file} ]]; then count=$(cat {attempts_file}); fi\n"
+                "count=$((count + 1))\n"
+                f"printf '%s' \"${{count}}\" > {attempts_file}\n"
+                "exit 128\n",
+                encoding="utf-8",
+            )
+            fake_git.chmod(0o755)
+
+            env = os.environ.copy()
+            env["PATH"] = f"{fake_bin}:{env.get('PATH', '')}"
+
+            result = self._run_helper(
+                "https://example.invalid/repo.git",
+                str(dest_dir),
+                "main",
+                env=env,
+            )
+            self.assertEqual(result.returncode, 1)
+            self.assertEqual(attempts_file.read_text(encoding="utf-8"), "3")
+            self.assertEqual(
+                sleep_log.read_text(encoding="utf-8").splitlines(),
+                ["5", "10"],
+            )
+            self.assertIn("Failed to clone", result.stderr)
+            self.assertIn("after 3 attempts", result.stderr)
 
 
 if __name__ == "__main__":
