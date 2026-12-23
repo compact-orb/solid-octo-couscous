@@ -101,6 +101,13 @@
         - _acme_vhost_template.changed
         - not _acme_nginx_start.changed
 
+    # roles/gcm_control registers _nginx_gcm_group before nginx runs in
+    # local.yml. Schedule a full Restart nginx (not reload) via this
+    # changed_when: true debug shim so worker processes pick up supplementary
+    # group membership; not _acme_nginx_start.changed skips this when NGINX
+    # just started fresh workers. Flushing handlers via meta: flush_handlers
+    # applies the restart before certbot and prevents a duplicate restart
+    # below via _acme_nginx_group_restart.
     - name: Schedule nginx restart for gcm-control group before certbot  # noqa: no-handler
       ansible.builtin.debug:
         msg: >-
