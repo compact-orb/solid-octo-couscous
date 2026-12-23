@@ -92,6 +92,15 @@ class TestLocalPlaybook(unittest.TestCase):
             msg="include_vars must not suppress parse or read errors",
         )
 
+    def test_force_handlers_is_not_enabled_globally(self) -> None:
+        plays = _load_local_playbook()
+        self.assertEqual(len(plays), 1)
+        play = plays[0]
+        self.assertFalse(
+            bool(play.get("force_handlers", False)),
+            msg="local.yml must not enable force_handlers globally",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -62,3 +62,6 @@
   when:
     - secrets.bootstrap_secret | default('') != ''
     - secrets.control_secret | default('') != ''
+
+- name: Flush gcm-control handlers before subsequent roles run
+  ansible.builtin.meta: flush_handlers
