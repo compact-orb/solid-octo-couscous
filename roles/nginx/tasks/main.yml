@@ -102,32 +102,22 @@
         - not _acme_nginx_start.changed
 
     # roles/gcm_control registers _nginx_gcm_group before nginx runs in
-    # local.yml. Schedule a full Restart nginx (not reload) via this
-    # changed_when: true debug shim so worker processes pick up supplementary
-    # group membership; not _acme_nginx_start.changed skips this when NGINX
-    # just started fresh workers. Flushing handlers via meta: flush_handlers
-    # applies the restart before certbot and prevents a duplicate restart
-    # below via _acme_nginx_group_restart.
-    - name: Schedule nginx restart for gcm-control group before certbot  # noqa: no-handler
-      ansible.builtin.debug:
-        msg: >-
-          Scheduling nginx restart before certbot to apply
-          gcm-control group membership.
-      changed_when: true
+    # local.yml. Perform a direct conditional restart (not reload, and not
+    # meta: flush_handlers, which ignores when clauses) so worker processes
+    # pick up supplementary group membership before certbot without flushing
+    # queued handlers early; not _acme_nginx_start.changed skips this when
+    # NGINX just started fresh workers, and _acme_nginx_group_restart prevents
+    # a duplicate restart below.
+    - name: Restart nginx for gcm-control group before certbot  # noqa: no-handler
+      ansible.builtin.systemd_service:
+        name: nginx.service
+        state: restarted
       register: _acme_nginx_group_restart
       when:
         - systemd_is_booted
         - not _cert_stat.stat.exists
         - (_nginx_gcm_group | default({})).changed | default(false)
         - not _acme_nginx_start.changed
-      notify: Restart nginx
-
-    - name: Flush nginx handlers before certbot  # noqa: no-handler
-      ansible.builtin.meta: flush_handlers
-      when:
-        - systemd_is_booted
-        - not _cert_stat.stat.exists
-        - _acme_nginx_group_restart.changed
 
     - name: Issue Let's Encrypt TLS certificate via certbot
       ansible.builtin.command:
