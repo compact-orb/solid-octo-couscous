@@ -33,6 +33,21 @@ def _when_conditions(task: dict[object, object]) -> list[object]:
     return [when_clause]
 
 
+def _iter_all_tasks(
+    tasks: list[dict[object, object]],
+) -> list[dict[object, object]]:
+    result: list[dict[object, object]] = []
+    for task in tasks:
+        if not isinstance(task, dict):
+            continue
+        result.append(task)
+        for key in ("block", "rescue", "always"):
+            nested = task.get(key)
+            if isinstance(nested, list):
+                result.extend(_iter_all_tasks(nested))
+    return result
+
+
 def _is_nginx_t_command(task: dict[object, object]) -> bool:
     cmd_args = task.get("ansible.builtin.command")
     if isinstance(cmd_args, dict):
@@ -203,11 +218,18 @@ class TestNginxRoleTasks(unittest.TestCase):
             and isinstance(task.get("ansible.builtin.systemd_service"), dict)
             and task["ansible.builtin.systemd_service"].get("state")
             == "restarted"
+            and not any(
+                "_nginx_gcm_group" in str(cond)
+                for cond in _when_conditions(task)
+            )
         ]
         self.assertEqual(
             len(acme_restart_indices),
             0,
-            msg="domain_name block must not use state: restarted on nginx.service",
+            msg=(
+                "domain_name block must not use state: restarted on "
+                "nginx.service unless gated on _nginx_gcm_group"
+            ),
         )
 
         acme_start_indices = [
@@ -378,11 +400,15 @@ class TestNginxRoleTasks(unittest.TestCase):
             and isinstance(task["ansible.builtin.command"].get("argv"), list)
             and task["ansible.builtin.command"]["argv"][:1] == ["certbot"]
         ]
-        schedule_indices = [
+        restart_indices = [
             idx
             for idx, task in enumerate(block_tasks)
             if isinstance(task, dict)
-            and task.get("notify") == "Restart nginx"
+            and isinstance(task.get("ansible.builtin.systemd_service"), dict)
+            and task["ansible.builtin.systemd_service"].get("name")
+            == "nginx.service"
+            and task["ansible.builtin.systemd_service"].get("state")
+            == "restarted"
         ]
         flush_indices = [
             idx
@@ -395,58 +421,60 @@ class TestNginxRoleTasks(unittest.TestCase):
         self.assertEqual(len(start_indices), 1)
         self.assertEqual(len(certbot_indices), 1)
         self.assertEqual(
-            len(schedule_indices),
+            len(restart_indices),
             1,
-            msg="Expected one Restart nginx schedule task inside domain_name block",
+            msg=(
+                "Expected one direct nginx.service restart task inside "
+                "domain_name block"
+            ),
         )
         self.assertEqual(
             len(flush_indices),
-            1,
-            msg="Expected one flush_handlers task inside domain_name block",
+            0,
+            msg="domain_name block must not invoke meta: flush_handlers",
         )
 
         gate_idx = gate_indices[0]
         start_idx = start_indices[0]
-        schedule_idx = schedule_indices[0]
-        flush_idx = flush_indices[0]
+        restart_idx = restart_indices[0]
         certbot_idx = certbot_indices[0]
         self.assertLess(gate_idx, start_idx)
-        self.assertLess(start_idx, schedule_idx)
-        self.assertLess(schedule_idx, flush_idx)
-        self.assertLess(flush_idx, certbot_idx)
+        self.assertLess(start_idx, restart_idx)
+        self.assertLess(restart_idx, certbot_idx)
 
         start_task = block_tasks[start_idx]
         assert isinstance(start_task, dict)
         start_register = start_task.get("register")
         assert isinstance(start_register, str)
 
-        schedule_task = block_tasks[schedule_idx]
-        assert isinstance(schedule_task, dict)
-        self.assertIs(schedule_task.get("changed_when"), True)
-        schedule_register = schedule_task.get("register")
-        self.assertIsInstance(
-            schedule_register,
-            str,
-            msg="Pre-certbot Restart nginx schedule task must register its result",
+        restart_task = block_tasks[restart_idx]
+        assert isinstance(restart_task, dict)
+        restart_register = restart_task.get("register")
+        self.assertEqual(
+            restart_register,
+            "_acme_nginx_group_restart",
+            msg=(
+                "Pre-certbot nginx.service restart task must register "
+                "_acme_nginx_group_restart"
+            ),
         )
-        assert isinstance(schedule_register, str)
-        self.assertNotEqual(schedule_register.strip(), "")
 
-        schedule_when = _when_conditions(schedule_task)
-        self.assertIn("systemd_is_booted", schedule_when)
-        self.assertIn("not _cert_stat.stat.exists", schedule_when)
-        self.assertIn(f"not {start_register}.changed", schedule_when)
+        restart_when = _when_conditions(restart_task)
+        self.assertIn("systemd_is_booted", restart_when)
+        self.assertIn("not _cert_stat.stat.exists", restart_when)
+        self.assertIn(f"not {start_register}.changed", restart_when)
         self.assertTrue(
-            any("_nginx_gcm_group" in str(cond) for cond in schedule_when),
+            any("_nginx_gcm_group" in str(cond) for cond in restart_when),
             msg="Pre-certbot restart must check _nginx_gcm_group.changed",
         )
 
-        flush_task = block_tasks[flush_idx]
-        assert isinstance(flush_task, dict)
-        flush_when = _when_conditions(flush_task)
-        self.assertIn("systemd_is_booted", flush_when)
-        self.assertIn("not _cert_stat.stat.exists", flush_when)
-        self.assertIn(f"{schedule_register}.changed", flush_when)
+        for task in _iter_all_tasks(tasks):
+            if task.get("ansible.builtin.meta") == "flush_handlers":
+                self.assertEqual(
+                    _when_conditions(task),
+                    [],
+                    msg="meta: flush_handlers must not have a when clause",
+                )
 
     def test_post_start_handlers_flush_before_certbot_timer(self) -> None:
         tasks = _load_nginx_tasks()
