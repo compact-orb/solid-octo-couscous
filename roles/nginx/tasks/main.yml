@@ -100,6 +100,7 @@
         - not _cert_stat.stat.exists
         - _acme_vhost_template.changed
         - not _acme_nginx_start.changed
+        - not (_nginx_gcm_group | default({})).changed | default(false)
 
     # roles/gcm_control registers _nginx_gcm_group before nginx runs in
     # local.yml. Perform a direct conditional restart (not reload, and not
@@ -197,7 +198,9 @@
     msg: Scheduling nginx restart to apply gcm-control group membership.
   changed_when: true
   when:
+    - systemd_is_booted
     - (_nginx_gcm_group | default({})).changed | default(false)
+    - not (_acme_nginx_start | default({})).changed | default(false)
     - not (_acme_nginx_group_restart | default({})).changed | default(false)
   notify: Restart nginx
 
