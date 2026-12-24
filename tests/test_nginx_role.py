@@ -323,6 +323,10 @@ class TestNginxRoleTasks(unittest.TestCase):
         self.assertIn("not _cert_stat.stat.exists", reload_when)
         self.assertIn(f"{template_register}.changed", reload_when)
         self.assertIn(f"not {start_register}.changed", reload_when)
+        self.assertIn(
+            "not (_nginx_gcm_group | default({})).changed | default(false)",
+            reload_when,
+        )
 
     def test_post_template_nginx_t_gate_precedes_service_start(self) -> None:
         tasks = _load_nginx_tasks()
@@ -530,9 +534,14 @@ class TestNginxRoleTasks(unittest.TestCase):
 
         schedule_task = tasks[schedule_idx]
         schedule_when = _when_conditions(schedule_task)
+        self.assertIn("systemd_is_booted", schedule_when)
         self.assertTrue(
             any("_nginx_gcm_group" in str(cond) for cond in schedule_when),
             msg="Post-start restart must check _nginx_gcm_group.changed",
+        )
+        self.assertIn(
+            "not (_acme_nginx_start | default({})).changed | default(false)",
+            schedule_when,
         )
         self.assertTrue(
             any(
