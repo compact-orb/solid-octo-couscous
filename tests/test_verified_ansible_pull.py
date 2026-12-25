@@ -190,10 +190,29 @@ class TestVerifiedAnsiblePull(unittest.TestCase):
         mock.chmod(0o755)
         return mock
 
+    def test_help_with_extra_arguments_exits_two(self) -> None:
+        cases = (
+            (("--help", "--extra"), "Unexpected argument: --extra"),
+            (("-h", "extra"), "Unexpected argument: extra"),
+            (
+                ("--directory=/tmp/repo", "--help"),
+                "Unexpected argument: --help",
+            ),
+        )
+        for args, expected_err in cases:
+            with self.subTest(args=args):
+                res = self._run_pull(*args)
+                self.assertEqual(res.returncode, 2)
+                self.assertEqual(res.stdout, "")
+                self.assertIn(expected_err, res.stderr)
+                self.assertIn("Usage: verified-ansible-pull", res.stderr)
+
     def test_unknown_argument_exits_two(self) -> None:
         res = self._run_pull("--bogus=1")
         self.assertEqual(res.returncode, 2)
-        self.assertIn("Unknown argument", res.stderr)
+        self.assertEqual(res.stdout, "")
+        self.assertIn("Unknown argument: --bogus=1", res.stderr)
+        self.assertIn("Usage: verified-ansible-pull", res.stderr)
 
     def test_rejects_unsigned_commit(self) -> None:
         remote_dir = self.tmp / "unsigned-remote"
